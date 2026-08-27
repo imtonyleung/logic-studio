@@ -1,0 +1,54 @@
+# Node modules
+node_modules/
+dist/
+build/
+.next/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Temporary
+tmp/
+temp/
+*.tmp
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Build artifacts
+*.flowchart.bak
+*.vsdx.bak
+
+# Environment / tooling
+.jobid
+.playwright-cli/
+
+# Test output / temp
+editor-prototype/test-output.txt
+editor-prototype/test-results.txt
+editor-prototype/vite.config.ts.timestamp-*.mjs

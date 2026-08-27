@@ -1,0 +1,220 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "32f298d3",
+    "name": "线下-授权协议签署流程",
+    "createdAt": "2026-08-26T00:00:00.000Z",
+    "updatedAt": "2026-08-26T00:00:00.000Z",
+    "author": "Visio 导入",
+    "tags": [
+      "示例",
+      "Visio 导入"
+    ],
+    "icon": "📊"
+  },
+  "pages": [
+    {
+      "id": "page1",
+      "name": "线下-授权协议签署流程",
+      "nodes": [
+        {
+          "id": "n_lane_75",
+          "type": "rect",
+          "x": 0.0,
+          "y": -11.1,
+          "width": 640.9,
+          "height": 22.222222222222143,
+          "label": "客户",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "75",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_74",
+          "type": "rect",
+          "x": 0.0,
+          "y": 81.9,
+          "width": 640.9,
+          "height": 36.22047274207503,
+          "label": "代理人",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "74",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_67",
+          "type": "predefinedProcess",
+          "x": 102.8,
+          "y": 76.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "投标流程",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "67",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_68",
+          "type": "process",
+          "x": 255.8,
+          "y": 76.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "下载授权书\n/服务协议",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "68",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_69",
+          "type": "process",
+          "x": 255.8,
+          "y": -24.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "客户签字",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "69",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_70",
+          "type": "process",
+          "x": 400.9,
+          "y": 76.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "上传授权书\n/服务协议",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "70",
+            "source": "visio"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_71",
+          "from": "n_67",
+          "to": "n_68",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_72",
+          "from": "n_68",
+          "to": "n_69",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_73",
+          "from": "n_69",
+          "to": "n_70",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        }
+      ],
+      "groups": [
+        {
+          "id": "g_lane_75",
+          "name": "客户",
+          "nodes": [
+            "n_69"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_74",
+          "name": "代理人",
+          "nodes": [
+            "n_67",
+            "n_68",
+            "n_70"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        }
+      ],
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 0.75
+      }
+    }
+  ],
+  "settings": {
+    "theme": "light",
+    "snapToGrid": true
+  }
+}

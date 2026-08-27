@@ -1,0 +1,1204 @@
+openapi: 3.0.3
+info:
+  title: Logic Studio API
+  description: 流程图编辑器 REST API v1 — 认证、文档、协作、AI、插件、导出全链路接口
+  version: 1.0.0
+  contact:
+    name: Logic Studio Team
+  license:
+    name: MIT
+
+servers:
+  - url: https://api.logicstudio.app/v1
+    description: 生产环境
+  - url: http://localhost:3000/v1
+    description: 本地开发
+
+tags:
+  - name: auth
+    description: 用户认证与授权
+  - name: documents
+    description: 文档 CRUD 与内容管理
+  - name: collab
+    description: 实时协作会话
+  - name: ai
+    description: AI Token 与对话
+  - name: templates
+    description: 模板与组件库
+  - name: export
+    description: 导出记录
+  - name: search
+    description: 全文搜索
+  - name: plugins
+    description: 插件管理
+  - name: comments
+    description: 文档评论
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PATHS
+# ─────────────────────────────────────────────────────────────────────────────
+paths:
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Auth
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: 用户注册
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: 注册成功，返回用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 邮箱或用户名已存在
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: 用户登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功，返回 Token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: 退出登录（使当前 Token 失效）
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: 退出成功 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: 刷新访问令牌
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: 刷新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: 获取当前用户信息
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Documents
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /documents:
+    get:
+      tags: [documents]
+      summary: 列出我的文档（支持分页、筛选）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: visibility
+          in: query
+          schema:
+            type: string
+            enum: [private, public, team]
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [updated_at, created_at, name]
+            default: updated_at
+      responses:
+        '200':
+          description: 文档列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DocumentBrief'
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+    post:
+      tags: [documents]
+      summary: 创建新文档
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDocumentRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentBrief'
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /documents/{documentId}:
+    get:
+      tags: [documents]
+      summary: 获取文档元信息
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: 文档信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentDetail'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    patch:
+      tags: [documents]
+      summary: 更新文档元信息（名称、描述、可见性等）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDocumentRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentDetail'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    delete:
+      tags: [documents]
+      summary: 软删除文档
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '204': { description: 删除成功 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /documents/{documentId}/content:
+    get:
+      tags: [documents]
+      summary: 获取文档完整 JSON 内容（用于编辑器加载）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: 文档内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LsdDocument'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    put:
+      tags: [documents]
+      summary: 全量保存文档内容（写入 schemaVersion 校验）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LsdDocument'
+      responses:
+        '200':
+          description: 保存成功，返回新版本号
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  etag: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 版本冲突，请重新拉取后合并
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /documents/{documentId}/content/partial:
+    patch:
+      tags: [documents]
+      summary: 部分更新文档内容（支持 Delta 操作）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchDocumentRequest'
+      responses:
+        '200':
+          description: 部分更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  etag: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /documents/{documentId}/versions:
+    get:
+      tags: [documents]
+      summary: 获取文档版本历史
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 版本列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VersionRecord'
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /documents/{documentId}/versions/{version}:
+    get:
+      tags: [documents]
+      summary: 获取指定版本的完整内容
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - name: version
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 历史版本内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LsdDocument'
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /documents/{documentId}/restore:
+    post:
+      tags: [documents]
+      summary: 从历史版本恢复文档
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  type: integer
+                  description: 要恢复到的版本号
+      responses:
+        '200':
+          description: 恢复成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentBrief'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /documents/{documentId}/share:
+    post:
+      tags: [documents]
+      summary: 分享文档
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareDocumentRequest'
+      responses:
+        '201':
+          description: 分享成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareRecord'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /documents/{documentId}/tags:
+    get:
+      tags: [documents]
+      summary: 获取文档标签列表
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: 标签列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [documents]
+      summary: 添加标签
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tag]
+              properties:
+                tag: { type: string, minLength: 1, maxLength: 50 }
+      responses:
+        '201': { description: 添加成功 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Collaboration
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /collab/sessions:
+    post:
+      tags: [collab]
+      summary: 创建协作会话
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCollabSessionRequest'
+      responses:
+        '201':
+          description: 会话创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollabSession'
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /collab/sessions/{sessionId}:
+    get:
+      tags: [collab]
+      summary: 获取协作会话信息
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: 会话信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollabSessionDetail'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    delete:
+      tags: [collab]
+      summary: 关闭协作会话
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '204': { description: 会话已关闭 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /collab/sessions/{sessionId}/join:
+    post:
+      tags: [collab]
+      summary: 加入协作会话
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: 加入成功，返回 Yjs 初始化数据
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  participantId: { type: string }
+                  ydocBase64: { type: string }
+                  participants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ParticipantInfo'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /collab/sessions/{sessionId}/participants:
+    get:
+      tags: [collab]
+      summary: 获取在线协作者列表
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: 协作者列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParticipantInfo'
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # AI
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /ai/tokens:
+    get:
+      tags: [ai]
+      summary: 列出用户已配置的 AI Token
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Token 列表（不返回 key 明文）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AiTokenBrief'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+    post:
+      tags: [ai]
+      summary: 添加 AI Token
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddAiTokenRequest'
+      responses:
+        '201':
+          description: Token 添加成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiTokenBrief'
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /ai/tokens/{tokenId}:
+    get:
+      tags: [ai]
+      summary: 获取 Token 详情（不含 key 明文）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TokenId'
+      responses:
+        '200':
+          description: Token 详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiTokenDetail'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    patch:
+      tags: [ai]
+      summary: 更新 Token（切换默认、重新验证等）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TokenId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                is_default: { type: boolean }
+                status:
+                  type: string
+                  enum: [active, revoked]
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiTokenBrief'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    delete:
+      tags: [ai]
+      summary: 删除 AI Token
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TokenId'
+      responses:
+        '204': { description: 删除成功 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /ai/tokens/{tokenId}/usage:
+    get:
+      tags: [ai]
+      summary: 查询 Token 月度用量统计
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TokenId'
+        - name: month
+          in: query
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+            description: 查询月份，格式 YYYY-MM，默认当前月
+      responses:
+        '200':
+          description: 用量统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiUsageRecord'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /ai/conversations:
+    get:
+      tags: [ai]
+      summary: 列出对话历史
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: documentId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 对话列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AiConversationBrief'
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+    post:
+      tags: [ai]
+      summary: 创建新对话
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                documentId:
+                  type: string
+                  format: uuid
+                title: { type: string, maxLength: 200 }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConversationBrief'
+
+  /ai/conversations/{conversationId}:
+    get:
+      tags: [ai]
+      summary: 获取对话详情（含消息列表）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '200':
+          description: 对话详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConversationDetail'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    delete:
+      tags: [ai]
+      summary: 删除对话
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '204': { description: 删除成功 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /ai/conversations/{conversationId}/messages:
+    post:
+      tags: [ai]
+      summary: 发送消息并获取 AI 回复（流式）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1 }
+                model: { type: string }
+                stream: { type: boolean, default: true }
+      responses:
+        '200':
+          description: AI 回复（SSE 流式）
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429':
+          description: Token 额度不足或速率限制
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Templates
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /templates:
+    get:
+      tags: [templates]
+      summary: 浏览模板库（公开模板）
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [general, bpmn, uml, er, network, org, flowchart]
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [popular, recent, rating]
+            default: popular
+      responses:
+        '200':
+          description: 模板列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TemplateBrief'
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+    post:
+      tags: [templates]
+      summary: 创建模板（需登录）
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTemplateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateBrief'
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /templates/{templateId}:
+    get:
+      tags: [templates]
+      summary: 获取模板详情
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          description: 模板详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateDetail'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    delete:
+      tags: [templates]
+      summary: 删除模板
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '204': { description: 删除成功 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /templates/{templateId}/use:
+    post:
+      tags: [templates]
+      summary: 使用模板创建新文档
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 新文档名称
+      responses:
+        '201':
+          description: 使用模板创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentBrief'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Export
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /export:
+    post:
+      tags: [export]
+      summary: 触发文档导出
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+      responses:
+        '202':
+          description: 导出任务已接受（异步）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taskId: { type: string }
+                  status: { type: string, enum: [queued, processing, completed, failed] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /export/{taskId}:
+    get:
+      tags: [export]
+      summary: 查询导出任务状态
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 导出任务状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportTask'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /export/{taskId}/download:
+    get:
+      tags: [export]
+      summary: 下载导出文件
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 文件流
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: 导出任务未完成
+
+  /export/history:
+    get:
+      tags: [export]
+      summary: 获取导出历史记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 导出记录列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExportRecord'
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Search
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /search:
+    get:
+      tags: [search]
+      summary: 全文搜索文档
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            description: 搜索关键词
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [document, template, component]
+            default: document
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 搜索结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SearchResult'
+                  total: { type: integer }
+                  facets:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        count: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Plugins
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /plugins:
+    get:
+      tags: [plugins]
+      summary: 浏览插件市场（公开插件）
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: category
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 插件列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PluginBrief'
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /plugins/{pluginSlug}:
+    get:
+      tags: [plugins]
+      summary: 获取插件详情
+      parameters:
+        - name: pluginSlug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 插件详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginDetail'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /plugins/{pluginSlug}/install:
+    post:
+      tags: [plugins]
+      summary: 安装插件
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: pluginSlug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                permissions:
+                  type: array
+                  items: { type: string }
+                  description: 申请的权限列表
+      responses:
+        '201':
+          description: 安装成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPlugin'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 已安装
+
+  /plugins/{pluginSlug}/uninstall:
+    post:
+      tags: [plugins]
+      summary: 卸载插件
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: pluginSlug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: 卸载成功 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Comments
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /documents/{documentId}/comments:
+    get:
+      tags: [comments]
+      summary: 获取文档评论列表
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - name: nodeId
+          in: query
+          schema: { type: string }
+          description: 按节点过滤评论（可选）
+        - name: resolved
+          in: query
+          schema: { type: boolean }
+          description: 是否包含已解决评论
+      responses:
+        '200':
+          description: 评论列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Comment'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    post:
+      tags: [comments]
+      summary: 发布评论
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommentRequest'
+      responses:
+        '201':
+          description: 评论发布成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /comments/{commentId}:
+    patch:
+      tags: [comments]
+      summary: 更新/解决评论
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CommentId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content: { type: string }
+                resolved: { type: boolean }
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+    delete:
+      tags: [comments]
+      summary: 删除评论
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CommentId'
+      responses:
+        '204': { description: 删除成功 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# COMPONENTS — 完整定义见 openapi-components.yaml
+# 使用方式：cat openapi.yaml openapi-components.yaml > openapi-full.yaml
+#
+# 引用汇总：
+#   securitySchemes.bearerAuth            — JWT Bearer Token
+#   parameters.{Page,PageSize,DocumentId,SessionId,TokenId,ConversationId,TemplateId,CommentId}
+#   responses.{BadRequest,Unauthorized,Forbidden,NotFound,Conflict}
+#   schemas.{RegisterRequest,LoginRequest,RefreshTokenRequest,AuthResponse,UserResponse}
+#   schemas.{CreateDocumentRequest,UpdateDocumentRequest,DocumentBrief,DocumentDetail}
+#   schemas.{LsdDocument,PatchDocumentRequest,ShareDocumentRequest,ShareRecord,VersionRecord}
+#   schemas.{CreateCollabSessionRequest,CollabSession,CollabSessionDetail,ParticipantInfo}
+#   schemas.{AddAiTokenRequest,AiTokenBrief,AiTokenDetail,AiUsageRecord,AiConversationBrief,AiConversationDetail}
+#   schemas.{CreateTemplateRequest,TemplateBrief,TemplateDetail}
+#   schemas.{ExportRequest,ExportTask,ExportRecord}
+#   schemas.{SearchResult}
+#   schemas.{PluginBrief,PluginDetail,UserPlugin}
+#   schemas.{CreateCommentRequest,Comment}
+#   schemas.{ErrorResponse}
+# ═══════════════════════════════════════════════════════════════════════════════

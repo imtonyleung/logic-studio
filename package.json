@@ -1,0 +1,18 @@
+{
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"pnpm --filter ./backend start:dev\" \"pnpm --filter ./editor-prototype dev\"",
+    "build": "pnpm -r --if-present build",
+    "lint": "pnpm -r --if-present lint",
+    "test": "pnpm -r --if-present test",
+    "ci": "pnpm lint && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@types/axios": "^0.14.4",
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

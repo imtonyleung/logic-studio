@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Logic Studio — 交互式导出演示</title>
+  <style>
+    :root {
+      --bg: #F8FAFC; --surface: #FFFFFF; --border: #E2E8F0;
+      --primary: #3B82F6; --primary-light: #DBEAFE;
+      --text: #1E293B; --text-muted: #64748B; --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+
+    /* 顶部工具栏 */
+    .toolbar {
+      height: 48px; background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 16px; gap: 8px;
+      position: relative; z-index: 10;
+    }
+    .toolbar-title { font-size: 14px; font-weight: 700; margin-right: 12px; }
+    .toolbar-title span { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+    .btn {
+      padding: 5px 12px; font-size: 12px; border: 1px solid var(--border);
+      border-radius: 6px; background: var(--surface); cursor: pointer;
+      color: var(--text); font-family: inherit; transition: all 0.15s;
+    }
+    .btn:hover { background: var(--bg); border-color: var(--primary); color: var(--primary); }
+    .btn-primary { background: var(--primary); color: white; border-color: var(--primary); }
+    .btn-primary:hover { background: #2563EB; }
+    .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+
+    /* 主布局 */
+    .main { display: flex; height: calc(100vh - 48px); }
+
+    /* 左侧形状面板 */
+    .shape-panel {
+      width: 180px; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .shape-panel-header { padding: 10px 12px 8px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-muted); }
+    .shape-list { flex: 1; overflow-y: auto; padding: 8px 6px; }
+    .shape-item {
+      display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+      border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+      font-size: 12px; color: var(--text); margin-bottom: 2px; transition: all 0.15s;
+    }
+    .shape-item:hover { border-color: var(--primary); background: var(--primary-light); }
+    .shape-item .icon { font-size: 16px; width: 22px; text-align: center; }
+
+    /* 画布 */
+    .canvas-wrap { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
+    .canvas {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      cursor: default;
+    }
+    /* 网格背景 */
+    .canvas::before {
+      content: ''; position: absolute; inset: 0;
+      background-image: radial-gradient(circle, #CBD5E1 1px, transparent 1px);
+      background-size: 20px 20px; pointer-events: none;
+    }
+
+    /* 节点 */
+    .node {
+      position: absolute; min-width: 80px; padding: 10px 16px;
+      border: 2px solid var(--primary); border-radius: 8px;
+      background: white; cursor: grab; user-select: none;
+      font-size: 13px; text-align: center; transition: box-shadow 0.15s;
+      z-index: 1;
+    }
+    .node:hover { box-shadow: 0 2px 8px rgba(59,130,246,0.15); }
+    .node.selected { box-shadow: 0 0 0 3px rgba(59,130,246,0.35); z-index: 2; }
+    .node.diamond { transform: rotate(45deg); padding: 20px; }
+    .node.diamond .node-label { transform: rotate(-45deg); display: inline-block; }
+    .node.circle { border-radius: 50%; min-width: 60px; min-height: 60px; }
+
+    /* 连线（SVG） */
+    .edges-svg { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+    .edge-line { stroke: #64748B; stroke-width: 2; fill: none; marker-end: url(#arrowhead); }
+    .edge-label { font-size: 11px; fill: #64748B; text-anchor: middle; }
+
+    /* 右侧属性面板 */
+    .prop-panel {
+      width: 220px; background: var(--surface); border-left: 1px solid var(--border);
+      overflow-y: auto; font-size: 12px;
+    }
+    .prop-header { padding: 10px 12px 8px; border-bottom: 1px solid var(--border); font-weight: 600; color: var(--text-muted); font-size: 12px; }
+    .prop-section { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    .prop-label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .prop-input {
+      width: 100%; padding: 5px 8px; border: 1px solid var(--border);
+      border-radius: 6px; font-size: 12px; outline: none; font-family: inherit;
+    }
+    .prop-input:focus { border-color: var(--primary); }
+    .color-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+    .color-swatch {
+      width: 22px; height: 22px; border-radius: 4px; cursor: pointer;
+      border: 2px solid transparent; transition: border-color 0.15s;
+    }
+    .color-swatch:hover, .color-swatch.active { border-color: var(--text); }
+    .prop-row { display: flex; gap: 8px; }
+    .prop-row > * { flex: 1; }
+    .danger-btn {
+      width: 100%; padding: 6px; font-size: 12px; background: #FEF2F2;
+      color: #EF4444; border: 1px solid #FECACA; border-radius: 6px;
+      cursor: pointer; font-family: inherit;
+    }
+    .danger-btn:hover { background: #FEE2E2; }
+
+    /* 提示 */
+    .hint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      font-size: 11px; color: var(--muted); background: rgba(255,255,255,0.8);
+      padding: 4px 10px; border-radius: 20px; pointer-events: none; z-index: 5;
+    }
+
+    /* 节点编辑 modal */
+    .edit-modal {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.3);
+      display: flex; align-items: center; justify-content: center; z-index: 100;
+    }
+    .edit-box {
+      background: white; border-radius: 12px; padding: 20px; width: 320px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+    }
+    .edit-box h3 { font-size: 14px; margin-bottom: 12px; }
+    .edit-box input { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
+    .edit-box .btn-row { display: flex; gap: 8px; justify-content: flex-end; }
+  </style>
+</head>
+<body>
+
+<!-- 工具栏 -->
+<div class="toolbar">
+  <div class="toolbar-title">Logic Studio<span>HTML Export Demo</span></div>
+  <div class="sep"></div>
+  <button class="btn" onclick="undo()">↩ 撤销</button>
+  <button class="btn" onclick="redo()">↪ 重做</button>
+  <div class="sep"></div>
+  <button class="btn" onclick="autoLayout()">⚡ 自动排列</button>
+  <button class="btn btn-primary" onclick="exportHTML()">↓ 导出 HTML</button>
+</div>
+
+<div class="main">
+  <!-- 左侧形状面板 -->
+  <div class="shape-panel">
+    <div class="shape-panel-header">形状库</div>
+    <div class="shape-list" id="shapeList"></div>
+    <div style="padding:8px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--border)">
+      点击添加 · 双击编辑 · Delete 删除
+    </div>
+  </div>
+
+  <!-- 画布 -->
+  <div class="canvas-wrap" id="canvasWrap">
+    <svg class="edges-svg" id="edgesSvg">
+      <defs>
+        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="#64748B" />
+        </marker>
+      </defs>
+    </svg>
+    <div class="canvas" id="canvas"></div>
+    <div class="hint">双击节点编辑文字 · Delete 删除 · Ctrl+Z 撤销</div>
+  </div>
+
+  <!-- 右侧属性面板 -->
+  <div class="prop-panel" id="propPanel">
+    <div class="prop-header">属性面板</div>
+    <div id="propContent" style="padding:16px;color:var(--muted);font-size:12px;text-align:center;">
+      点击节点查看属性
+    </div>
+  </div>
+</div>
+
+<!-- 编辑弹窗 -->
+<div class="edit-modal" id="editModal" style="display:none">
+  <div class="edit-box">
+    <h3>编辑节点</h3>
+    <input id="editLabel" placeholder="输入标签文字..." />
+    <div class="btn-row">
+      <button class="btn" onclick="closeEditModal()">取消</button>
+      <button class="btn btn-primary" onclick="confirmEdit()">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────────────────
+// 数据模型
+// ─────────────────────────────────────────────────────────────────────────────
+let nodes = [
+  { id: 'n1', type: 'terminator', label: '开始', x: 220, y: 40, w: 90, h: 44,
+    style: { fillColor: '#DCFCE7', strokeColor: '#16A34A', fontSize: 13 } },
+  { id: 'n2', type: 'process',    label: '处理数据', x: 210, y: 160, w: 110, h: 50,
+    style: { fillColor: '#DBEAFE', strokeColor: '#3B82F6', fontSize: 13 } },
+  { id: 'n3', type: 'decision',   label: '是否通过？', x: 195, y: 290, w: 110, h: 60,
+    style: { fillColor: '#FEF3C7', strokeColor: '#F59E0B', fontSize: 13 } },
+  { id: 'n4', type: 'terminator', label: '结束', x: 220, y: 430, w: 90, h: 44,
+    style: { fillColor: '#FEE2E2', strokeColor: '#EF4444', fontSize: 13 } },
+];
+
+let edges = [
+  { id: 'e1', source: 'n1', target: 'n2' },
+  { id: 'e2', source: 'n2', target: 'n3' },
+  { id: 'e3', source: 'n3', target: 'n4', label: '是' },
+];
+
+let selectedId = null;
+let commandStack = [];
+let cmdIndex = -1;
+let nodeIdCounter = 10;
+
+const SHAPES = [
+  { type: 'rect',       label: '矩形',   icon: '▭' },
+  { type: 'roundRect',  label: '圆角矩形', icon: '▭' },
+  { type: 'diamond',    label: '判断',   icon: '◇' },
+  { type: 'hexagon',    label: '六边形', icon: '⬡' },
+  { type: 'circle',     label: '圆形',   icon: '○' },
+  { type: 'process',    label: '处理',   icon: '⚙' },
+  { type: 'decision',   label: '决策',   icon: '?️' },
+  { type: 'terminator', label: '开始/结束', icon: '⏻' },
+  { type: 'cloud',      label: '云/外部', icon: '☁' },
+  { type: 'database',   label: '数据库', icon: '🗄' },
+];
+
+const COLORS = ['#3B82F6','#10B981','#F59E0B','#EF4444','#8B5CF6','#EC4899','#06B6D4','#6366F1','#1E293B','#FFFFFF'];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 渲染
+// ─────────────────────────────────────────────────────────────────────────────
+const canvas = document.getElementById('canvas');
+const svg = document.getElementById('edgesSvg');
+const propContent = document.getElementById('propContent');
+const canvasWrap = document.getElementById('canvasWrap');
+
+function render() {
+  // 节点
+  canvas.innerHTML = '';
+  nodes.forEach(n => {
+    const el = document.createElement('div');
+    el.className = 'node' + (n.type === 'diamond' ? ' diamond' : '') + (n.type === 'circle' ? ' circle' : '') + (n.id === selectedId ? ' selected' : '');
+    el.style.left = n.x + 'px';
+    el.style.top = n.y + 'px';
+    el.style.width = n.w + 'px';
+    el.style.styleSheets;
+    Object.assign(el.style, {
+      backgroundColor: n.style.fillColor || '#FFFFFF',
+      borderColor: n.style.strokeColor || '#3B82F6',
+      fontSize: n.style.fontSize || 13,
+      fontWeight: n.style.fontWeight || 'normal',
+    });
+    if (n.type === 'roundRect') el.style.borderRadius = '8px';
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'node-label';
+    labelSpan.textContent = n.label;
+    el.appendChild(labelSpan);
+
+    el.addEventListener('mousedown', e => startDrag(e, n));
+    el.addEventListener('dblclick', () => openEditModal(n));
+    el.addEventListener('click', e => { e.stopPropagation(); selectNode(n.id); });
+    canvas.appendChild(el);
+  });
+
+  // 连线
+  renderEdges();
+}
+
+function renderEdges() {
+  // 清除旧连线
+  svg.querySelectorAll('.edge-group').forEach(g => g.remove());
+
+  edges.forEach(edge => {
+    const src = nodes.find(n => n.id === edge.source);
+    const tgt = nodes.find(n => n.id === edge.target);
+    if (!src || !tgt) return;
+
+    const sx = src.x + src.w / 2, sy = src.y + src.h;
+    const tx = tgt.x + tgt.w / 2, ty = tgt.y;
+    const my = (sy + ty) / 2;
+
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.classList.add('edge-group');
+    g.innerHTML = `
+      <path d="M${sx},${sy} C${sx},${my} ${tx},${my} ${tx},${ty}" class="edge-line" />
+      ${edge.label ? `<text x="${(sx+tx)/2}" y="${my - 6}" class="edge-label">${edge.label}</text>` : ''}
+    `;
+    svg.appendChild(g);
+  });
+}
+
+function selectNode(id) {
+  selectedId = id;
+  render();
+  renderProps(id);
+}
+
+function renderProps(id) {
+  const n = nodes.find(n => n.id === id);
+  if (!n) {
+    propContent.innerHTML = '点击节点查看属性';
+    return;
+  }
+  const s = n.style || {};
+  propContent.innerHTML = `
+    <div class="prop-section">
+      <label class="prop-label">标签</label>
+      <input class="prop-input" value="${esc(n.label)}" onchange="updateNode('${id}','label',this.value)" />
+    </div>
+    <div class="prop-section">
+      <label class="prop-label">填充色</label>
+      <div class="color-row">
+        ${COLORS.map(c => `<div class="color-swatch ${s.fillColor===c?'active':''}" style="background:${c}" onclick="updateNode('${id}','fillColor','${c}')"></div>`).join('')}
+      </div>
+    </div>
+    <div class="prop-section">
+      <label class="prop-label">边框色</label>
+      <div class="color-row">
+        ${COLORS.slice(0,8).map(c => `<div class="color-swatch ${s.strokeColor===c?'active':''}" style="background:${c}" onclick="updateNode('${id}','strokeColor','${c}')"></div>`).join('')}
+      </div>
+    </div>
+    <div class="prop-section">
+      <div class="prop-row">
+        <div>
+          <label class="prop-label">字号: ${s.fontSize||13}px</label>
+          <input type="range" min="8" max="24" value="${s.fontSize||13}" style="width:100%" onchange="updateNode('${id}','fontSize',+this.value)" />
+        </div>
+      </div>
+    </div>
+    <div class="prop-section" style="border-bottom:none">
+      <button class="danger-btn" onclick="deleteNode('${id}')">删除节点</button>
+    </div>
+  `;
+}
+
+function esc(s) { return String(s).replace(/"/g, '&quot;'); }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 交互
+// ─────────────────────────────────────────────────────────────────────────────
+let dragNode = null, dragOff = { x: 0, y: 0 };
+
+function startDrag(e, node) {
+  if (e.button !== 0) return;
+  dragNode = node;
+  dragOff.x = e.clientX - node.x;
+  dragOff.y = e.clientY - node.y;
+  document.addEventListener('mousemove', onDrag);
+  document.addEventListener('mouseup', stopDrag);
+}
+
+function onDrag(e) {
+  if (!dragNode) return;
+  dragNode.x = e.clientX - dragOff.x;
+  dragNode.y = e.clientY - dragOff.y;
+  render();
+}
+
+function stopDrag() {
+  dragNode = null;
+  document.removeEventListener('mousemove', onDrag);
+  document.removeEventListener('mouseup', stopDrag);
+}
+
+function deleteNode(id) {
+  nodes = nodes.filter(n => n.id !== id);
+  edges = edges.filter(e => e.source !== id && e.target !== id);
+  selectedId = null;
+  propContent.innerHTML = '点击节点查看属性';
+  render();
+}
+
+function updateNode(id, key, value) {
+  const n = nodes.find(n => n.id === id);
+  if (!n) return;
+  if (!n.style) n.style = {};
+  n.style[key] = value;
+  if (key === 'label') n.label = value;
+  render();
+  renderProps(id);
+}
+
+// ── 双击编辑标签 ─────────────────────────────────────────────────────────────
+let editingNode = null;
+function openEditModal(node) {
+  editingNode = node;
+  document.getElementById('editLabel').value = node.label;
+  document.getElementById('editModal').style.display = 'flex';
+  setTimeout(() => document.getElementById('editLabel').focus(), 50);
+}
+function closeEditModal() { document.getElementById('editModal').style.display = 'none'; editingNode = null; }
+function confirmEdit() {
+  if (!editingNode) return;
+  const v = document.getElementById('editLabel').value.trim();
+  if (v) editingNode.label = v;
+  closeEditModal();
+  render();
+  if (selectedId === editingNode.id) renderProps(selectedId);
+}
+
+// ── 快捷键 ───────────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (document.getElementById('editModal').style.display === 'flex') return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && document.activeElement.tagName !== 'INPUT') {
+    e.preventDefault();
+    deleteNode(selectedId);
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'y') { e.preventDefault(); redo(); }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 撤销/重做
+// ─────────────────────────────────────────────────────────────────────────────
+function pushCommand(cmd) {
+  commandStack = commandStack.slice(0, cmdIndex + 1);
+  commandStack.push(cmd);
+  cmdIndex++;
+}
+
+function undo() {
+  if (cmdIndex < 0) return;
+  commandStack[cmdIndex].undo();
+  cmdIndex--;
+  render();
+}
+
+function redo() {
+  if (cmdIndex >= commandStack.length - 1) return;
+  cmdIndex++;
+  commandStack[cmdIndex].redo();
+  render();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 添加节点（从形状面板）
+// ─────────────────────────────────────────────────────────────────────────────
+function addNode(type) {
+  const id = `n${nodeIdCounter++}`;
+  const defaults = {
+    terminator: { label: '开始', fillColor: '#DCFCE7', strokeColor: '#16A34A' },
+    process:    { label: '处理', fillColor: '#DBEAFE', strokeColor: '#3B82F6' },
+    decision:   { label: '判断', fillColor: '#FEF3C7', strokeColor: '#F59E0B' },
+    data:       { label: '数据', fillColor: '#F3E8FF', strokeColor: '#8B5CF6' },
+  };
+  const d = defaults[type] || { label: type, fillColor: '#FFFFFF', strokeColor: '#3B82F6' };
+  const newNode = {
+    id, type,
+    label: d.label,
+    x: 150 + Math.random() * 200,
+    y: 100 + Math.random() * 100,
+    w: 100, h: 50,
+    style: { ...d, fontSize: 13 },
+  };
+  const prev = [...nodes];
+  pushCommand({
+    undo: () => { nodes = prev; selectedId = null; render(); propContent.innerHTML = '点击节点查看属性'; },
+    redo: () => { nodes.push(newNode); render(); },
+  });
+  nodes.push(newNode);
+  render();
+  selectNode(id);
+}
+
+// 初始化形状面板
+const shapeList = document.getElementById('shapeList');
+SHAPES.forEach(s => {
+  const el = document.createElement('div');
+  el.className = 'shape-item';
+  el.innerHTML = `<span class="icon">${s.icon}</span><span>${s.label}</span>`;
+  el.onclick = () => addNode(s.type);
+  shapeList.appendChild(el);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 自动布局（简单分层）
+// ─────────────────────────────────────────────────────────────────────────────
+function autoLayout() {
+  const levelMap = {};
+  const levels = [];
+  const visited = new Set();
+
+  function bfs(start) {
+    const queue = [{ id: start, level: 0 }];
+    while (queue.length) {
+      const { id, level } = queue.shift();
+      if (visited.has(id)) continue;
+      visited.add(id);
+      levelMap[id] = level;
+      levels[level] = levels[level] || [];
+      levels[level].push(id);
+      edges.filter(e => e.source === id).forEach(e => queue.push({ id: e.target, level: level + 1 }));
+    }
+  }
+
+  // 找所有入度为 0 的节点作为起点
+  const targets = new Set(edges.map(e => e.target));
+  nodes.filter(n => !targets.has(n.id)).forEach(n => bfs(n.id));
+  // 处理孤立节点
+  nodes.forEach(n => { if (!visited.has(n.id)) bfs(n.id); });
+
+  const startX = 150, startY = 60, colW = 160, rowH = 130;
+  levels.forEach((levelNodes, li) => {
+    levelNodes.forEach((nid, ni) => {
+      const n = nodes.find(x => x.id === nid);
+      if (!n) return;
+      n.x = startX + li * colW;
+      n.y = startY + ni * rowH;
+    });
+  });
+
+  pushCommand({
+    undo: () => render(), // 简化：不保存旧位置，实际需保存快照
+    redo: () => render(),
+  });
+  render();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 导出 HTML
+// ─────────────────────────────────────────────────────────────────────────────
+function exportHTML() {
+  const doc = JSON.stringify({
+    schemaVersion: '1.0',
+    meta: { id: 'demo', name: 'Demo Diagram', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+    pages: [{ id: 'page1', name: 'Page 1', nodes, edges }],
+  }, null, 2);
+
+  const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Logic Studio — ${doc.name || 'Diagram'}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,system-ui,sans-serif;background:#F8FAFC;height:100vh;overflow:auto}
+  .canvas{position:relative;width:900px;height:600px;margin:40px auto;
+    background-image:radial-gradient(circle,#CBD5E1 1px,transparent 1px);background-size:20px 20px;
+    border:1px solid #E2E8F0;border-radius:12px;overflow:hidden}
+  .node{position:absolute;min-width:70px;padding:10px 14px;border:2px solid #3B82F6;
+    border-radius:8px;background:white;cursor:default;user-select:none;
+    font-size:13px;text-align:center;transition:box-shadow .15s}
+  .node:hover{box-shadow:0 2px 8px rgba(59,130,246,.15)}
+  .node.diamond{transform:rotate(45deg);padding:18px}.node.diamond span{transform:rotate(-45deg);display:inline-block}
+  .node.circle{border-radius:50%;min-width:55px;min-height:55px}
+  svg{position:absolute;inset:0;pointer-events:none}
+  .edge{stroke:#64748B;stroke-width:2;fill:none;marker-end:url(#ah)}
+  .elabel{font-size:11px;fill:#64748B;text-anchor:middle}
+</style>
+</head>
+<body>
+<div style="text-align:center;padding:16px;font-size:16px;font-weight:700;color:#1E293B">${doc.meta?.name || 'Diagram'}</div>
+<div class="canvas" id="c">
+  <svg><defs><marker id="ah" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,10 3.5,0 7" fill="#64748B"/></marker></defs></svg>
+  ${nodes.map(n => `<div class="node${n.type==='diamond'?' diamond':''}${n.type==='circle'?' circle':''}"
+    style="left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px;
+    background:${n.style.fillColor||'#fff'};border-color:${n.style.strokeColor||'#3B82F6'};
+    font-size:${n.style.fontSize||13}px">
+    <span>${escHTML(n.label)}</span></div>`).join('\n  ')}
+</div>
+<script>
+  const c=document.getElementById('c'),svg=c.querySelector('svg');
+  ${edges.map(e=>{
+    const src=nodes.find(n=>n.id===e.source),tgt=nodes.find(n=>n.id===e.target);
+    if(!src||!tgt)return'';
+    const sx=src.x+src.w/2,sy=src.y+src.h,tx=tgt.x+tgt.w/2,ty=tgt.y,my=(sy+ty)/2;
+    return`const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+p.setAttribute('d',\`M${sx},${sy} C${sx},${my} ${tx},${my} ${tx},${ty}\`);
+p.classList.add('edge');svg.appendChild(p);
+${e.label?`\nconst t=document.createElementNS('http://www.w3.org/2000/svg','text');
+t.setAttribute('x',${(sx+tx)/2});t.setAttribute('y',${my-6});t.classList.add('elabel');
+t.textContent='${escHTML(e.label)}');svg.appendChild(t);`:''}`;
+  }).join('\n  ')}
+<\/script>
+</body></html>`;
+
+  const blob = new Blob([html], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'logicstudio-export.html'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function escHTML(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 初始化
+// ─────────────────────────────────────────────────────────────────────────────
+render();
+</script>
+</body>
+</html>

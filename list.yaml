@@ -1,0 +1,135 @@
+- generic [ref=e19]:
+  - generic [ref=e20]:
+    - generic [ref=e21]:
+      - generic [ref=e22]: ⬡
+      - generic [ref=e23]: Logic Studio
+    - generic [ref=e24]:
+      - button "导入文档" [ref=e25] [cursor=pointer]
+      - button "+ 新建文档" [ref=e26] [cursor=pointer]
+  - generic [ref=e27]:
+    - generic [ref=e28] [cursor=pointer]:
+      - generic [ref=e29]:
+        - generic [ref=e30]: 架构图
+        - generic [ref=e32]: 已发布
+      - heading "订单服务架构图" [level=3] [ref=e33]
+      - paragraph [ref=e34]: 订单域服务拆分与依赖关系
+      - generic [ref=e35]:
+        - generic [ref=e36]: 2026年8月26日
+        - button "删除" [ref=e37]
+    - generic [ref=e38] [cursor=pointer]:
+      - generic [ref=e39]:
+        - generic [ref=e40]: 生命周期图
+        - generic [ref=e42]: 草稿
+      - heading "软件缺陷状态机" [level=3] [ref=e43]
+      - paragraph [ref=e44]: Bug 从提交到关闭的生命周期，含返工与重新打开
+      - generic [ref=e45]:
+        - generic [ref=e46]: 2026年8月25日
+        - button "删除" [ref=e47]
+    - generic [ref=e48] [cursor=pointer]:
+      - generic [ref=e49]:
+        - generic [ref=e50]: 数据流图
+        - generic [ref=e52]: 草稿
+      - heading "营销活动数据流" [level=3] [ref=e53]
+      - paragraph [ref=e54]: 活动曝光、点击、转化数据链路
+      - generic [ref=e55]:
+        - generic [ref=e56]: 2026年8月25日
+        - button "删除" [ref=e57]
+    - generic [ref=e58] [cursor=pointer]:
+      - generic [ref=e59]:
+        - generic [ref=e60]: 工作流
+        - generic [ref=e62]: 草稿
+      - heading "报销审批工作流" [level=3] [ref=e63]
+      - paragraph [ref=e64]: 员工提交 → 主管审批 → 财务打款
+      - generic [ref=e65]:
+        - generic [ref=e66]: 2026年8月25日
+        - button "删除" [ref=e67]
+    - generic [ref=e68] [cursor=pointer]:
+      - generic [ref=e69]:
+        - generic [ref=e70]: 序列图
+        - generic [ref=e72]: 草稿
+      - heading "库存扣减时序" [level=3] [ref=e73]
+      - paragraph [ref=e74]: 下单时库存预占与释放
+      - generic [ref=e75]:
+        - generic [ref=e76]: 2026年8月24日
+        - button "删除" [ref=e77]
+    - generic [ref=e78] [cursor=pointer]:
+      - generic [ref=e79]:
+        - generic [ref=e80]: 流程图
+        - generic [ref=e82]: 已发布
+      - heading "登录认证流程" [level=3] [ref=e83]
+      - paragraph [ref=e84]: 账号密码登录、Token 签发与校验的完整流程
+      - generic [ref=e85]:
+        - generic [ref=e86]: 2026年8月24日
+        - button "删除" [ref=e87]
+    - generic [ref=e88] [cursor=pointer]:
+      - generic [ref=e89]:
+        - generic [ref=e90]: 生命周期图
+        - generic [ref=e92]: 已发布
+      - heading "订单履约状态机" [level=3] [ref=e93]
+      - paragraph [ref=e94]: 订单从创建到完成的全部状态转换，含取消、退款异常分支
+      - generic [ref=e95]:
+        - generic [ref=e96]: 2026年8月23日
+        - button "删除" [ref=e97]
+    - generic [ref=e98] [cursor=pointer]:
+      - generic [ref=e99]:
+        - generic [ref=e100]: 工作流
+        - generic [ref=e102]: 草稿
+      - heading "发布审核流" [level=3] [ref=e103]
+      - paragraph [ref=e104]: 内容发布前的多级审核流转
+      - generic [ref=e105]:
+        - generic [ref=e106]: 2026年8月23日
+        - button "删除" [ref=e107]
+    - generic [ref=e108] [cursor=pointer]:
+      - generic [ref=e109]:
+        - generic [ref=e110]: 架构图
+        - generic [ref=e112]: 草稿
+      - heading "用户中心架构" [level=3] [ref=e113]
+      - paragraph [ref=e114]: 用户、权限、通知服务拓扑
+      - generic [ref=e115]:
+        - generic [ref=e116]: 2026年8月22日
+        - button "删除" [ref=e117]
+    - generic [ref=e118] [cursor=pointer]:
+      - generic [ref=e119]:
+        - generic [ref=e120]: 流程图
+        - generic [ref=e122]: 已发布
+      - heading "订单主流程" [level=3] [ref=e123]
+      - paragraph [ref=e124]: 下单 → 支付 → 发货 主链路
+      - generic [ref=e125]:
+        - generic [ref=e126]: 2026年8月21日
+        - button "删除" [ref=e127]
+    - generic [ref=e128] [cursor=pointer]:
+      - generic [ref=e129]:
+        - generic [ref=e130]: 序列图
+        - generic [ref=e132]: 已发布
+      - heading "登录鉴权时序" [level=3] [ref=e133]
+      - paragraph [ref=e134]: 前端 → 网关 → 认证 → 用户服务的调用序列
+      - generic [ref=e135]:
+        - generic [ref=e136]: 2026年8月20日
+        - button "删除" [ref=e137]
+    - generic [ref=e138] [cursor=pointer]:
+      - generic [ref=e139]:
+        - generic [ref=e140]: 生命周期图
+        - generic [ref=e142]: 已发布
+      - heading "订单状态机" [level=3] [ref=e143]
+      - paragraph [ref=e144]: 待支付 / 已支付 / 已发货 / 已完成 / 已取消
+      - generic [ref=e145]:
+        - generic [ref=e146]: 2026年8月19日
+        - button "删除" [ref=e147]
+    - generic [ref=e148] [cursor=pointer]:
+      - generic [ref=e149]:
+        - generic [ref=e150]: 数据流图
+        - generic [ref=e152]: 已发布
+      - heading "订单域数据流" [level=3] [ref=e153]
+      - paragraph [ref=e154]: 订单域上下游数据流转
+      - generic [ref=e155]:
+        - generic [ref=e156]: 2026年8月16日
+        - button "删除" [ref=e157]
+    - generic [ref=e158] [cursor=pointer]:
+      - generic [ref=e159]:
+        - generic [ref=e160]: 生命周期图
+        - generic [ref=e162]: 已归档
+      - heading "工单生命周期" [level=3] [ref=e163]
+      - paragraph [ref=e164]: 新建 / 处理中 / 已解决 / 已关闭
+      - generic [ref=e165]:
+        - generic [ref=e166]: 2026年8月6日
+        - button "删除" [ref=e167]

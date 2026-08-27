@@ -1,0 +1,404 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as zrender from 'zrender';
+import type { ViewNode, ViewEdge } from '../../bridge/to-view';
+import { nodeToSpecs, edgeToSpecs } from './specs';
+import { getCssVar } from '../../utils/theme';
+
+interface Props {
+  nodes: ViewNode[];
+  edges: ViewEdge[];
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  onDoubleClick?: () => void;
+  /** 折叠/展开子流程（双击时触发，返回 nodeId） */
+  onCollapseToggle?: (nodeId: string) => void;
+  /** 点击跨页边导航 */
+  onNavigatePage?: (pageId: string) => void;
+  /** zr 初始化完成后回调，供外部获取 zr 实例（用于 PNG 导出等） */
+  onZrReady?: (zr: zrender.ZRenderType) => void;
+  /** 缩放变化回调（zoom, originX, originY） */
+  onZoomChange?: (zoom: number, originX: number, originY: number) => void;
+  /** 平移变化回调（originX, originY） */
+  onPanChange?: (originX: number, originY: number) => void;
+  /** 容器尺寸变化回调（width, height） */
+  onSizeChange?: (width: number, height: number) => void;
+}
+
+/** 将 ShapeSpec 转换为 zrender 元素 */
+function createShapeFromSpec(spec: any): zrender.Element | null {
+  switch (spec.kind) {
+    case 'rect': {
+      const rect = new zrender.Rect({
+        shape: {
+          x: spec.x,
+          y: spec.y,
+          width: spec.width,
+          height: spec.height,
+          r: spec.r ?? 0,
+        },
+        style: {
+          fill: spec.fill ?? 'transparent',
+          stroke: spec.stroke ?? 'none',
+          lineWidth: spec.lineWidth ?? 1,
+          opacity: spec.opacity ?? 1,
+        },
+      });
+      return rect;
+    }
+    case 'ellipse': {
+      return new zrender.Ellipse({
+        shape: { cx: spec.cx, cy: spec.cy, rx: spec.rx, ry: spec.ry },
+        style: {
+          fill: spec.fill ?? 'transparent',
+          stroke: spec.stroke ?? 'none',
+          lineWidth: spec.lineWidth ?? 1,
+          opacity: spec.opacity ?? 1,
+        },
+      });
+    }
+    case 'polygon': {
+      return new zrender.Polygon({
+        shape: { points: spec.points },
+        style: {
+          fill: spec.fill ?? 'transparent',
+          stroke: spec.stroke ?? 'none',
+          lineWidth: spec.lineWidth ?? 1,
+          opacity: spec.opacity ?? 1,
+        },
+      });
+    }
+    case 'polyline': {
+      return new zrender.Polyline({
+        shape: { points: spec.points },
+        style: {
+          stroke: spec.stroke ?? '#64748b',
+          lineWidth: spec.lineWidth ?? 2,
+          opacity: spec.opacity ?? 1,
+          ...(spec.dashArray ? { lineDash: spec.dashArray.split(',').map(Number) } : {}),
+        },
+      });
+    }
+    case 'subprocess': {
+      // 子流程：矩形 + 内部两条竖线（预定义处理符号）
+      const group = new zrender.Group();
+      const { x, y, width, height, innerLines = 2 } = spec;
+      const lineSpacing = width / (innerLines + 1);
+
+      // 外框矩形
+      const frame = new zrender.Rect({
+        shape: { x, y, width, height, r: 0 },
+        style: {
+          fill: spec.fill ?? 'transparent',
+          stroke: spec.stroke ?? '#475569',
+          lineWidth: spec.lineWidth ?? 1.5,
+          opacity: spec.opacity ?? 1,
+        },
+      });
+      group.add(frame);
+
+      // 内部竖线
+      for (let i = 1; i <= innerLines; i++) {
+        const lineX = x + i * lineSpacing;
+        const line = new zrender.Line({
+          shape: { x1: lineX, y1: y + 4, x2: lineX, y2: y + height - 4 },
+          style: {
+            stroke: spec.stroke ?? '#475569',
+            lineWidth: spec.lineWidth ?? 1,
+            opacity: spec.opacity ?? 0.7,
+          },
+        });
+        group.add(line);
+      }
+      return group;
+    }
+    case 'text': {
+      return new zrender.Text({
+        style: {
+          text: spec.text,
+          x: spec.x,
+          y: spec.y,
+          fill: spec.fill ?? '#0f172a',
+          fontSize: spec.fontSize ?? 13,
+          fontWeight: spec.fontWeight,
+          fontFamily: spec.fontFamily,
+          align: spec.align,
+        },
+      });
+    }
+    default:
+      return null;
+  }
+}
+
+export function CanvasStage({
+  nodes,
+  edges,
+  selectedId,
+  onSelect,
+  onDoubleClick,
+  onCollapseToggle,
+  onNavigatePage,
+  onZrReady,
+  onZoomChange,
+  onPanChange,
+  onSizeChange,
+}: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const zrRef = useRef<zrender.ZRenderType | null>(null);
+  const elementsRef = useRef<Map<string, zrender.Element>>(new Map());
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  const selectedIdRef = useRef(selectedId);
+
+  // 订阅主题变化 → 重绘 canvas
+  const [themeTick, setThemeTick] = useState(0);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setThemeTick(t => t + 1));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+
+  // 保持 ref 最新
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
+  selectedIdRef.current = selectedId;
+
+  /** 渲染全部元素 */
+  const renderAll = () => {
+    const zr = zrRef.current;
+    if (!zr) return;
+
+    const currentNodes = nodesRef.current;
+    const currentEdges = edgesRef.current;
+    const currentSelectedId = selectedIdRef.current;
+
+    // 读取主题实际色值（canvas 绘制无法直接用 var()）
+    const colorSelected = getCssVar('--lsd-accent', '#5fb7c4');
+    const colorNav = getCssVar('--lsd-sem-cloud', '#d9b871');
+    const colorCollapse = getCssVar('--lsd-text-muted', '#8493a6');
+
+    zr.clear();
+    elementsRef.current.clear();
+
+    const nodeById = new Map<string, ViewNode>(currentNodes.map((n) => [n.id, n]));
+
+    // 渲染边
+    for (const edge of currentEdges) {
+      const draw = edgeToSpecs(edge, nodeById);
+      if (!draw) continue;
+      for (const spec of draw.shapes) {
+        const el = createShapeFromSpec(spec);
+        if (el) {
+          (el as any).attr('id', edge.id);
+          (el as any).attr('cursor', 'pointer');
+          zr.add(el);
+          elementsRef.current.set(edge.id, el);
+        }
+      }
+      // 跨页边：在起点添加导航图标
+      if (draw.targetPageId) {
+        const sourceNode = nodeById.get(edge.source);
+        if (sourceNode) {
+          const { x, y } = sourceNode.position;
+          const width = sourceNode.width ?? 120;
+          const navIcon = new zrender.Text({
+            style: {
+              text: '⇢',
+              x: x + width / 2,
+              y: y - 16,
+              fill: colorNav,
+              fontSize: 14,
+              align: 'center',
+            },
+          });
+          (navIcon as any).attr('cursor', 'pointer');
+          navIcon.on('click', () => onNavigatePage?.(draw.targetPageId!));
+          zr.add(navIcon);
+          elementsRef.current.set(`${edge.id}-nav`, navIcon);
+        }
+      }
+    }
+
+    // 渲染节点
+    for (const node of currentNodes) {
+      const draw = nodeToSpecs(node);
+      const isSelected = node.id === currentSelectedId;
+
+      for (const spec of draw.shapes) {
+        const shapeSpec = isSelected
+          ? { ...spec, stroke: colorSelected, lineWidth: (spec as any).lineWidth ? (spec as any).lineWidth + 2 : 3 }
+          : spec;
+        const el = createShapeFromSpec(shapeSpec);
+        if (el) {
+          (el as any).attr('id', node.id);
+          (el as any).attr('cursor', 'pointer');
+          zr.add(el);
+          elementsRef.current.set(node.id, el);
+        }
+      }
+      // 渲染文字标签
+      if (draw.label) {
+        const labelEl = createShapeFromSpec(draw.label);
+        if (labelEl) {
+          (labelEl as any).attr('cursor', 'pointer');
+          zr.add(labelEl);
+        }
+      }
+
+      // 渲染折叠指示器（子流程折叠/展开时）
+      const hasChildren = node.data?.children && node.data.children.length > 0;
+      if (node.data?.collapsed && (node.type === 'predefinedProcess' || hasChildren)) {
+        const { x, y } = node.position;
+        const width = node.width ?? 120;
+        const badge = new zrender.Text({
+          style: {
+            text: '▶',
+            x: x + width - 14,
+            y: y + 4,
+            fill: colorCollapse,
+            fontSize: 10,
+            align: 'right',
+          },
+        });
+        (badge as any).attr('cursor', 'pointer');
+        badge.on('click', () => onCollapseToggle?.(node.id));
+        zr.add(badge);
+        elementsRef.current.set(`${node.id}-collapse`, badge);
+
+        // 渲染展开指示器（如果展开且有 children）
+      } else if (!node.data?.collapsed && (node.type === 'predefinedProcess' || hasChildren)) {
+        const { x, y } = node.position;
+        const width = node.width ?? 120;
+        const badge = new zrender.Text({
+          style: {
+            text: '▼',
+            x: x + width - 14,
+            y: y + 4,
+            fill: colorCollapse,
+            fontSize: 10,
+            align: 'right',
+          },
+        });
+        (badge as any).attr('cursor', 'pointer');
+        badge.on('click', () => onCollapseToggle?.(node.id));
+        zr.add(badge);
+        elementsRef.current.set(`${node.id}-collapse`, badge);
+      }
+    }
+  };
+
+  // ── 初始化 zrender ──────────────────────────────────────────────────────
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const zr = zrender.init(container);
+    zrRef.current = zr;
+
+    // 通知外部 zr 实例已就绪（用于 PNG 导出等）
+    onZrReady?.(zr);
+
+    // 监听缩放/平移变化 → 回调父组件
+    zr.on('dzrchange', () => {
+      const t = (zr as any).transform;
+      if (!t) return;
+      const zoom = t[0];
+      const originX = -(t[4] * zoom);
+      const originY = -(t[5] * zoom);
+      onZoomChange?.(zoom, originX, originY);
+      onPanChange?.(originX, originY);
+    });
+
+    renderAll();
+
+    // 边/节点点击
+    zr.on('click', (e: any) => {
+      const targetId = (e.target as any)?._id || (e.target as any)?.attr('id');
+      if (targetId) {
+        onSelect(targetId);
+      } else {
+        onSelect(null);
+      }
+    });
+
+    return () => {
+      zr.dispose();
+      zrRef.current = null;
+    };
+  }, []); // 只初始化一次
+
+  // ── ResizeObserver 修复容器尺寸 bug ─────────────────────────────────────
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        if (width > 0 && height > 0) {
+          zrRef.current?.resize({ width, height });
+          renderAll();
+          onSizeChange?.(width, height);
+        }
+      }
+    });
+
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  // ── 数据变化时重绘 ─────────────────────────────────────────────────────
+  useEffect(() => {
+    renderAll();
+  }, [nodes, edges, selectedId]);
+
+  // ── 双击事件（折叠/展开） ──────────────────────────────────────────────
+  useEffect(() => {
+    const zr = zrRef.current;
+    if (!zr) return;
+
+    const dblClickHandler = (e: any) => {
+      const targetId = (e.target as any)?._id || (e.target as any)?.attr('id');
+      if (targetId) {
+        const node = nodesRef.current.find((n) => n.id === targetId);
+        if (node && (node.type === 'predefinedProcess' || (node.data?.children?.length ?? 0) > 0)) {
+          onCollapseToggle?.(targetId);
+          return;
+        }
+      }
+      onDoubleClick?.();
+    };
+
+    zr.on('dblclick', dblClickHandler);
+
+    return () => {
+      zr.off('dblclick', dblClickHandler);
+    };
+  }, [onDoubleClick, onCollapseToggle]);
+
+  // ── 键盘快捷键 ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onSelect(null);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onSelect]);
+
+  return (
+    <div
+      ref={containerRef}
+      style={{
+        width: '100%',
+        height: '100%',
+        background: 'var(--lsd-bg)',
+        position: 'relative',
+        overflow: 'hidden',
+      }}
+    />
+  );
+}
+
+export default CanvasStage;

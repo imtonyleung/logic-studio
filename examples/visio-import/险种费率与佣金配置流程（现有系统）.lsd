@@ -1,0 +1,444 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "dbdba2c7",
+    "name": "险种费率与佣金配置流程（现有系统）",
+    "createdAt": "2026-08-26T00:00:00.000Z",
+    "updatedAt": "2026-08-26T00:00:00.000Z",
+    "author": "Visio 导入",
+    "tags": [
+      "示例",
+      "Visio 导入"
+    ],
+    "icon": "📊"
+  },
+  "pages": [
+    {
+      "id": "page1",
+      "name": "险种费率与佣金配置流程（现有系统）",
+      "nodes": [
+        {
+          "id": "n_lane_224",
+          "type": "rect",
+          "x": 0.0,
+          "y": 66.7,
+          "width": 1373.2,
+          "height": 51.968505669311966,
+          "label": "录入人员",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "224",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_227",
+          "type": "rect",
+          "x": 0.0,
+          "y": 165.9,
+          "width": 1373.2,
+          "height": 51.968505669311966,
+          "label": "审核人员",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "227",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_197",
+          "type": "roundRect",
+          "x": 125.4,
+          "y": -24.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "收到配置需求",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "197",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_198",
+          "type": "process",
+          "x": 125.4,
+          "y": 62.6,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "查找对应到协议",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "198",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_200",
+          "type": "process",
+          "x": 251.3,
+          "y": 62.6,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "选择险种",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "200",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_202",
+          "type": "process",
+          "x": 377.3,
+          "y": 62.6,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "配置费率等级名称，如大润发费率",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "202",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_206",
+          "type": "process",
+          "x": 503.3,
+          "y": 204.3,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "费率等级、手续费审核",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "206",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_208",
+          "type": "process",
+          "x": 629.3,
+          "y": 204.3,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "审核通过",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "208",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_210",
+          "type": "process",
+          "x": 503.3,
+          "y": 62.6,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "配置手续费率",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "210",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_212",
+          "type": "process",
+          "x": 739.5,
+          "y": 62.6,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "配置佣金率",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "212",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_218",
+          "type": "process",
+          "x": 881.3,
+          "y": 197.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "审核佣金率",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "218",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_220",
+          "type": "process",
+          "x": 1007.2,
+          "y": 197.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "审核通过",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "220",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_222",
+          "type": "roundRect",
+          "x": 1133.2,
+          "y": 197.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "结束",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "222",
+            "source": "visio"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_199",
+          "from": "n_197",
+          "to": "n_198",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_201",
+          "from": "n_198",
+          "to": "n_200",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_203",
+          "from": "n_200",
+          "to": "n_202",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_209",
+          "from": "n_206",
+          "to": "n_208",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_214",
+          "from": "n_202",
+          "to": "n_210",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_215",
+          "from": "n_210",
+          "to": "n_206",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_216",
+          "from": "n_208",
+          "to": "n_212",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_219",
+          "from": "n_212",
+          "to": "n_218",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_221",
+          "from": "n_218",
+          "to": "n_220",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_223",
+          "from": "n_220",
+          "to": "n_222",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        }
+      ],
+      "groups": [
+        {
+          "id": "g_lane_224",
+          "name": "录入人员",
+          "nodes": [
+            "n_197",
+            "n_198",
+            "n_200",
+            "n_202",
+            "n_210",
+            "n_212"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_227",
+          "name": "审核人员",
+          "nodes": [
+            "n_206",
+            "n_208",
+            "n_218",
+            "n_220",
+            "n_222"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        }
+      ],
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 0.75
+      }
+    }
+  ],
+  "settings": {
+    "theme": "light",
+    "snapToGrid": true
+  }
+}

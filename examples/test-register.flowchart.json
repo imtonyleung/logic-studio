@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1.0.0",
+  "nodes": [
+    { "id": "a", "type": "process", "position": { "x": 20, "y": 30 }, "data": { "label": "用户注册" }, "width": 180, "height": 60 },
+    { "id": "b", "type": "decision", "position": { "x": 300, "y": 30 }, "data": { "label": "邮箱验证?" }, "width": 120, "height": 80 },
+    { "id": "c", "type": "terminator", "position": { "x": 580, "y": 30 }, "data": { "label": "注册完成" }, "width": 160, "height": 60 }
+  ],
+  "edges": [
+    { "id": "e1", "source": "a", "target": "b", "label": "" },
+    { "id": "e2", "source": "b", "target": "c", "label": "是" }
+  ]
+}

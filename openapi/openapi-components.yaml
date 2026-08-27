@@ -1,0 +1,747 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# COMPONENTS
+# ─────────────────────────────────────────────────────────────────────────────
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 访问令牌，从 /auth/login 获取
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, default: 1, minimum: 1 }
+      description: 页码
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, default: 20, maximum: 100 }
+      description: 每页条数
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TokenId:
+      name: tokenId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TemplateId:
+      name: templateId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CommentId:
+      name: commentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: 请求参数错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: 未认证或 Token 无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: 无权限执行此操作
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: 资源冲突（如版本冲突）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+
+    # ── 认证 ──
+    RegisterRequest:
+      type: object
+      required: [email, username, password]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        username: { type: string, minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9_-]+$' }
+        password: { type: string, minLength: 8, maxLength: 128 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer, description: 有效期秒数 }
+        user: { $ref: '#/components/schemas/UserResponse' }
+
+    UserResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        username: { type: string }
+        displayName: { type: string }
+        avatarUrl: { type: string, format: uri }
+        emailVerified: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    # ── 文档 ──
+    CreateDocumentRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        icon: { type: string, maxLength: 20 }
+        visibility: { type: string, enum: [private, public, team], default: private }
+        templateId: { type: string, format: uuid, description: 使用模板创建时指定 }
+
+    UpdateDocumentRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        icon: { type: string, maxLength: 20 }
+        visibility: { type: string, enum: [private, public, team] }
+        tags:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 50 }
+          maxItems: 20
+
+    DocumentBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        visibility: { type: string }
+        owner: { $ref: '#/components/schemas/UserResponse' }
+        pageCount: { type: integer }
+        nodeCount: { type: integer }
+        tagCount: { type: integer }
+        hasCollaborators: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    DocumentDetail:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/DocumentBrief'
+        - type: object
+          properties:
+            isOwner: { type: boolean }
+            permission:
+              type: string
+              enum: [owner, editor, commenter, viewer, none]
+            shareLink:
+              type: string
+              description: 分享链接（仅 owner/admin 可获取）
+            collaboratorCount: { type: integer }
+
+    LsdDocument:
+      type: object
+      required: [schemaVersion, meta, pages]
+      properties:
+        schemaVersion: { type: string, const: '1.0' }
+        meta:
+          type: object
+          required: [id, name, createdAt, updatedAt]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            description: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            author: { type: string }
+            tags:
+              type: array
+              items: { type: string }
+            visibility: { type: string, enum: [private, public, team] }
+            icon: { type: string }
+        pages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id, name, nodes, edges]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              nodes:
+                type: array
+                items:
+                  type: object
+                  required: [id, type, x, y, width, height, label, style]
+                  properties:
+                    id: { type: string }
+                    type:
+                      type: string
+                      enum: [rect, roundRect, diamond, hexagon, circle, cylinder, page, cloud, database, image, process, decision, terminator, data, document, manualOperation, predefinedProcess, card, tape, actor, boundary, entity, relationship, useCase, activity, state, message, lifeline, selfContainedSystem, externalEntity]
+                    x: { type: number }
+                    y: { type: number }
+                    width: { type: number }
+                    height: { type: number }
+                    label: { type: string }
+                    labelPosition: { type: string, enum: [center, top, bottom, left, right] }
+                    style:
+                      type: object
+                      properties:
+                        fillColor: { type: string }
+                        strokeColor: { type: string }
+                        strokeWidth: { type: number }
+                        fontSize: { type: number }
+                        fontFamily: { type: string }
+                        fontWeight: { type: string }
+                        textAlign: { type: string, enum: [left, center, right] }
+                        textWrap: { type: boolean }
+                        borderRadius: { type: number }
+                        shadow:
+                          type: object
+                          properties:
+                            color: { type: string }
+                            blur: { type: number }
+                            offsetX: { type: number }
+                            offsetY: { type: number }
+                        gradient:
+                          type: object
+                          properties:
+                            type: { type: string, enum: [linear, radial] }
+                            colors:
+                              type: array
+                              items:
+                                type: object
+                                required: [color, offset]
+                                properties:
+                                  color: { type: string }
+                                  offset: { type: number }
+                    data: { type: object }
+                    ports:
+                      type: array
+                      items:
+                        type: object
+                        required: [id, side]
+                        properties:
+                          id: { type: string }
+                          side: { type: string, enum: [top, right, bottom, left] }
+                          x: { type: number }
+                          y: { type: number }
+                    children: { type: array, items: { type: string } }
+                    collapsed: { type: boolean }
+                    zIndex: { type: number }
+                    rotation: { type: number }
+              edges:
+                type: array
+                items:
+                  type: object
+                  required: [id, from, to]
+                  properties:
+                    id: { type: string }
+                    from: { type: string }
+                    to: { type: string }
+                    fromPort: { type: string }
+                    toPort: { type: string }
+                    label: { type: string }
+                    style:
+                      type: object
+                      properties:
+                        strokeColor: { type: string }
+                        strokeWidth: { type: number }
+                        dashArray: { type: string }
+                        arrowhead: { type: string, enum: [none, classic, block, circle, triangle, diamond] }
+                        curviness: { type: number }
+                    type: { type: string, enum: [default, bpmn, entity, sequence, state] }
+                    points:
+                      type: array
+                      items: { type: object, required: [x, y], properties: { x: { type: number }, y: { type: number } } }
+                    animated: { type: boolean }
+              groups:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, nodes]
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    nodes: { type: array, items: { type: string } }
+                    style: { type: object }
+                    parentId: { type: string }
+              layers:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, visible, nodes]
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    visible: { type: boolean }
+                    locked: { type: boolean }
+                    nodes: { type: array, items: { type: string } }
+              viewport:
+                type: object
+                properties:
+                  x: { type: number }
+                  y: { type: number }
+                  zoom: { type: number }
+              background: { type: string }
+              grid:
+                type: object
+                properties:
+                  visible: { type: boolean }
+                  size: { type: number }
+                  color: { type: string }
+        assets:
+          type: array
+          items:
+            type: object
+            required: [id, type, name, data]
+            properties:
+              id: { type: string }
+              type: { type: string, enum: [template, component, library] }
+              name: { type: string }
+              data: { type: object }
+              preview: { type: string }
+        settings:
+          type: object
+          properties:
+            theme: { type: string, enum: [light, dark, system] }
+            snapToGrid: { type: boolean }
+            exportFormat: { type: string, enum: [png, svg, pdf, html] }
+            autoSave: { type: boolean }
+
+    PatchDocumentRequest:
+      type: object
+      properties:
+        etag:
+          type: string
+          description: 当前文档 ETag（用于乐观锁冲突检测）
+        operations:
+          type: array
+          items:
+            type: object
+            required: [op, path, value]
+            properties:
+              op:
+                type: string
+                enum: [add, remove, update, move, copy]
+                description: JSON Patch 操作类型
+              path:
+                type: string
+                description: 目标路径（如 /pages/0/nodes/1/style/fillColor）
+              value: {}
+              from:
+                type: string
+                description: 源路径（move/copy 时用）
+
+    ShareDocumentRequest:
+      type: object
+      required: [permission]
+      properties:
+        sharedToUserId:
+          type: string
+          format: uuid
+          description: 共享给用户（与 sharedToTeamId 二选一）
+        sharedToTeamId:
+          type: string
+          format: uuid
+          description: 共享给团队（与 sharedToUserId 二选一）
+        permission:
+          type: string
+          enum: [view, comment, edit]
+          description: 权限级别
+        password:
+          type: string
+          description: 访问密码（可选）
+        expiresAt:
+          type: string
+          format: date-time
+          description: 过期时间（可选）
+
+    ShareRecord:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        documentId: { type: string, format: uuid }
+        sharedBy: { $ref: '#/components/schemas/UserResponse' }
+        permission: { type: string }
+        sharedToUserId: { type: string, format: uuid }
+        sharedToTeamId: { type: string, format: uuid }
+        password: { type: string }
+        expiresAt: { type: string, format: date-time }
+        shareLink: { type: string, description: '格式：https://logicstudio.app/share/{shareId}' }
+        viewCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+
+    VersionRecord:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
+        summary: { type: string }
+        schemaVersion: { type: string }
+        author: { $ref: '#/components/schemas/UserResponse' }
+        createdAt: { type: string, format: date-time }
+
+    # ── 协作 ──
+    CreateCollabSessionRequest:
+      type: object
+      required: [documentId]
+      properties:
+        documentId: { type: string, format: uuid }
+        maxUsers: { type: integer, minimum: 2, maximum: 10, default: 10 }
+        idleTimeoutMs: { type: integer, default: 60000 }
+
+    CollabSession:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        documentId: { type: string, format: uuid }
+        sessionToken: { type: string }
+        shareUrl:
+          type: string
+          description: '参与者邀请链接：https://logicstudio.app/collab/{sessionId}?token={sessionToken}'
+        maxUsers: { type: integer }
+        currentUsers: { type: integer }
+        status: { type: string, enum: [active, idle, closed] }
+        createdAt: { type: string, format: date-time }
+        lastActiveAt: { type: string, format: date-time }
+
+    CollabSessionDetail:
+      allOf:
+        - $ref: '#/components/schemas/CollabSession'
+        - type: object
+          properties:
+            participants:
+              type: array
+              items: { $ref: '#/components/schemas/ParticipantInfo' }
+
+    ParticipantInfo:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        avatarUrl: { type: string }
+        color: { type: string }
+        cursorX: { type: number }
+        cursorY: { type: number }
+        isPresent: { type: boolean }
+        lastCursorUpdate: { type: string, format: date-time }
+        joinedAt: { type: string, format: date-time }
+
+    # ── AI ──
+    AddAiTokenRequest:
+      type: object
+      required: [provider, apiKey]
+      properties:
+        provider:
+          type: string
+          enum: [openai, anthropic, google, ollama, zhipu]
+        apiKey: { type: string, minLength: 1 }
+        label: { type: string, maxLength: 64, description: 自定义标签便于识别 }
+        isDefault: { type: boolean, description: 设为默认 provider }
+
+    AiTokenBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        provider: { type: string }
+        providerLabel: { type: string }
+        isDefault: { type: boolean }
+        status: { type: string, enum: [active, invalid, expired, revoked] }
+        lastUsedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        keyPrefix: { type: string, description: 'key 前8位用于显示（如 sk-xxxx）' }
+
+    AiTokenDetail:
+      allOf:
+        - $ref: '#/components/schemas/AiTokenBrief'
+        - type: object
+          properties:
+            totalRequests: { type: integer }
+            totalInputTokens: { type: integer }
+            totalOutputTokens: { type: integer }
+            monthlyUsage:
+              type: array
+              items:
+                type: object
+                properties:
+                  month: { type: string }
+                  requests: { type: integer }
+                  inputTokens: { type: integer }
+                  outputTokens: { type: integer }
+                  cost: { type: number }
+
+    AiUsageRecord:
+      type: object
+      properties:
+        month: { type: string }
+        provider: { type: string }
+        model: { type: string }
+        inputTokens: { type: integer }
+        outputTokens: { type: integer }
+        requestCount: { type: integer }
+        estimatedCost: { type: number }
+        currency: { type: string }
+        updatedAt: { type: string, format: date-time }
+
+    AiConversationBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        documentId: { type: string, format: uuid }
+        title: { type: string }
+        contextSummary: { type: string }
+        messageCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    AiConversationDetail:
+      allOf:
+        - $ref: '#/components/schemas/AiConversationBrief'
+        - type: object
+          properties:
+            messages:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  role: { type: string, enum: [user, assistant, system] }
+                  content: { type: string }
+                  tokensIn: { type: integer }
+                  tokensOut: { type: integer }
+                  model: { type: string }
+                  latencyMs: { type: integer }
+                  createdAt: { type: string, format: date-time }
+
+    # ── 模板 ──
+    CreateTemplateRequest:
+      type: object
+      required: [name, content]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        category:
+          type: string
+          enum: [general, bpmn, uml, er, network, org, flowchart]
+          default: general
+        thumbnailUrl: { type: string, format: uri }
+        content: { $ref: '#/components/schemas/LsdDocument' }
+        isPublic: { type: boolean, default: false }
+
+    TemplateBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        category: { type: string }
+        thumbnailUrl: { type: string }
+        isPublic: { type: boolean }
+        downloadCount: { type: integer }
+        rating: { type: number }
+        ratingCount: { type: integer }
+        createdBy: { $ref: '#/components/schemas/UserResponse' }
+        createdAt: { type: string, format: date-time }
+
+    TemplateDetail:
+      allOf:
+        - $ref: '#/components/schemas/TemplateBrief'
+        - type: object
+          properties:
+            content: { $ref: '#/components/schemas/LsdDocument' }
+
+    # ── 导出 ──
+    ExportRequest:
+      type: object
+      required: [documentId, format]
+      properties:
+        documentId: { type: string, format: uuid }
+        format:
+          type: string
+          enum: [png, svg, pdf, html]
+        options:
+          type: object
+          properties:
+            scale: { type: number, default: 2, description: PNG 缩放倍数 1~4 }
+            backgroundColor: { type: string, description: 背景色 HEX }
+            fitToPage: { type: boolean, description: PDF 自适应页面 }
+            includeComments: { type: boolean, description: 导出评论（HTML/PDF） }
+            watermark:
+              type: string
+              description: 水印文字（可为空）
+
+    ExportTask:
+      type: object
+      properties:
+        taskId: { type: string }
+        documentId: { type: string, format: uuid }
+        format: { type: string }
+        status: { type: string, enum: [queued, processing, completed, failed] }
+        downloadUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+        error: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    ExportRecord:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        documentId: { type: string, format: uuid }
+        format: { type: string }
+        filename: { type: string }
+        fileSize: { type: integer }
+        createdAt: { type: string, format: date-time }
+
+    # ── 搜索 ──
+    SearchResult:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [document, template] }
+        name: { type: string }
+        description: { type: string }
+        snippet: { type: string, description: 高亮摘要片段 }
+        score: { type: number }
+        owner: { $ref: '#/components/schemas/UserResponse' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        tags:
+          type: array
+          items: { type: string }
+        visibility: { type: string }
+
+    # ── 插件 ──
+    PluginBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: string }
+        version: { type: string }
+        author: { type: string }
+        iconUrl: { type: string }
+        isPublished: { type: boolean }
+        installCount: { type: integer }
+        rating: { type: number }
+        capabilities:
+          type: array
+          items: { type: string }
+          description: 插件能力列表
+        createdAt: { type: string, format: date-time }
+
+    PluginDetail:
+      allOf:
+        - $ref: '#/components/schemas/PluginBrief'
+        - type: object
+          properties:
+            manifest: { type: object }
+            changelog: { type: string }
+            versions:
+              type: array
+              items:
+                type: object
+                properties:
+                  version: { type: string }
+                  createdAt: { type: string, format: date-time }
+                  downloadUrl: { type: string }
+            requiredPermissions:
+              type: array
+              items: { type: string }
+              description: 插件所需权限列表
+
+    UserPlugin:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        pluginId: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        installedVersion: { type: string }
+        config: { type: object }
+        permissionsGranted:
+          type: array
+          items: { type: string }
+        installedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        isDisabled: { type: boolean }
+
+    # ── 评论 ──
+    CreateCommentRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 2000 }
+        nodeId: { type: string, description: 节点 ID，为空则为全局评论 }
+        parentId: { type: string, format: uuid, description: 回复的评论 ID（可选） }
+
+    Comment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        documentId: { type: string, format: uuid }
+        content: { type: string }
+        nodeId: { type: string }
+        resolved: { type: boolean }
+        resolvedBy: { $ref: '#/components/schemas/UserResponse' }
+        author: { $ref: '#/components/schemas/UserResponse' }
+        replies:
+          type: array
+          items: { $ref: '#/components/schemas/Comment' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    # ── 通用 ──
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: 业务错误码 }
+        message: { type: string, description: 错误描述 }
+        details:
+          type: object
+          description: 详细错误信息（如字段校验失败）
+        requestId: { type: string, description: 请求追踪 ID }

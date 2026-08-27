@@ -1,0 +1,16 @@
+- generic [ref=e19]:
+  - generic [ref=e20]:
+    - generic [ref=e21]:
+      - generic [ref=e22]: ⬡
+      - generic [ref=e23]: Logic Studio
+    - generic [ref=e24]:
+      - button "导入文档" [ref=e25] [cursor=pointer]
+      - button "+ 新建文档" [ref=e26] [cursor=pointer]
+  - generic [ref=e37] [cursor=pointer]:
+    - generic [ref=e38]:
+      - generic [ref=e39]: 流程图
+      - generic [ref=e41]: 草稿
+    - heading "导入测试-来自脚本" [level=3] [ref=e42]
+    - generic [ref=e43]:
+      - generic [ref=e44]: 2026年8月26日
+      - button "删除" [ref=e45]

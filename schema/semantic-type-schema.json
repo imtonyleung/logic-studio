@@ -1,0 +1,234 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://logicstudio.app/schemas/semantics-v1.0.json",
+  "title": "Logic Studio Semantic Type Schema",
+  "description": "流程图图类型语义约束定义 — 用于 AI 生成校验、逻辑检查、样式一致性验证",
+  
+  "type": "object",
+  "definitions": {
+    "SemanticRule": {
+      "type": "object",
+      "required": ["id", "type", "level"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { 
+          "type": "string", 
+          "enum": ["syntax", "semantic", "style", "layout"] 
+        },
+        "level": {
+          "type": "string",
+          "enum": ["error", "warning", "info"],
+          "description": "错误级别：error 阻断编辑，warning/info 提示"
+        },
+        "message": { "type": "string" },
+        "fixable": { "type": "boolean", "description": "是否可自动修复" }
+      }
+    }
+  },
+
+  "diagramTypes": {
+    "structure": {
+      "title": "结构图",
+      "description": "系统架构、组件、服务、存储、边界（组成/从属/连接）",
+      "allowedNodeTypes": [
+        "application", "service", "storage", "boundary",
+        "database", "queue", "apiGateway", "loadBalancer",
+        "externalSystem", "user", "network", "cloud"
+      ],
+      "connectionRules": {
+        "allowedPairs": [
+          ["user", "boundary"],
+          ["boundary", "apiGateway"],
+          ["apiGateway", "service"],
+          ["service", "storage"],
+          ["service", "queue"],
+          ["service", "externalSystem"],
+          ["service", "service"]
+        ],
+        "prohibitedPairs": [
+          ["storage", "user"],
+          ["queue", "externalSystem"]
+        ]
+      },
+      "validationRules": [
+        { "id": "arch-001", "type": "semantic", "level": "error", "message": "缺少入口节点（用户或边界）" },
+        { "id": "arch-002", "type": "semantic", "level": "error", "message": "缺少存储节点" },
+        { "id": "arch-003", "type": "semantic", "level": "warning", "message": "服务节点过多，建议拆分" },
+        { "id": "arch-004", "type": "layout", "level": "info", "message": "建议按层次排列（用户→网关→服务→存储）" }
+      ]
+    },
+
+    "flowchart": {
+      "title": "流程图",
+      "description": "步骤、角色与数据在过程中的流转（原工作流/数据流合并）",
+      "allowedNodeTypes": [
+        "participant", "actor", "process", "decision",
+        "terminator", "event", "task", "subprocess"
+      ],
+      "connectionRules": {
+        "allowedPairs": [
+          ["participant", "process"],
+          ["participant", "decision"],
+          ["process", "participant"],
+          ["process", "process"],
+          ["decision", "process"],
+          ["decision", "terminator"]
+        ]
+      },
+      "validationRules": [
+        { "id": "wf-001", "type": "semantic", "level": "error", "message": "每个分支必须有终止节点" },
+        { "id": "wf-002", "type": "semantic", "level": "error", "message": "存在孤立节点（无连接）" },
+        { "id": "wf-003", "type": "semantic", "level": "error", "message": "检测死循环" },
+        { "id": "wf-004", "type": "semantic", "level": "warning", "message": "建议检查网关平衡（进出数量一致）" }
+      ]
+    },
+
+    "sequence": {
+      "title": "序列图",
+      "description": "对象交互、消息传递、时间顺序",
+      "allowedNodeTypes": [
+        "lifeline", "actor", "boundary", "control", "entity",
+        "message", "selfMessage", "alt", "opt", "par", "loop"
+      ],
+      "connectionRules": {
+        "messageTypes": ["sync", "async", "return", "self"]
+      },
+      "validationRules": [
+        { "id": "seq-001", "type": "semantic", "level": "error", "message": "消息必须连接两个 lifeline" },
+        { "id": "seq-002", "type": "semantic", "level": "warning", "message": "检测到无返回的消息" },
+        { "id": "seq-003", "type": "layout", "level": "info", "message": "建议按时间顺序排列消息" }
+      ]
+    },
+
+    "stateMachine": {
+      "title": "状态机",
+      "description": "状态、转换、事件（UML 状态机）",
+      "allowedNodeTypes": [
+        "state", "event", "transition", "initial", "final"
+      ],
+      "connectionRules": {
+        "allowedPairs": [
+          ["initial", "state"],
+          ["state", "state"],
+          ["state", "final"],
+          ["state", "event"]
+        ]
+      },
+      "validationRules": [
+        { "id": "sm-001", "type": "semantic", "level": "error", "message": "缺少初始状态" },
+        { "id": "sm-002", "type": "semantic", "level": "error", "message": "缺少终止状态" },
+        { "id": "sm-003", "type": "semantic", "level": "error", "message": "状态必须有事件触发转换" },
+        { "id": "sm-004", "type": "semantic", "level": "warning", "message": "建议检查状态覆盖率" }
+      ]
+    },
+
+    "freeform": {
+      "title": "随手画",
+      "description": "自由画布：不校验语义，任意形状与连线（无约束）",
+      "allowedNodeTypes": "*",
+      "connectionRules": null,
+      "validationRules": []
+    }
+  },
+
+  "globalValidation": {
+    "rules": [
+      {
+        "id": "global-001",
+        "type": "syntax",
+        "level": "error",
+        "message": "文档必须至少包含一个页面"
+      },
+      {
+        "id": "global-002",
+        "type": "syntax",
+        "level": "error",
+        "message": "所有节点 ID 必须唯一"
+      },
+      {
+        "id": "global-003",
+        "type": "syntax",
+        "level": "error",
+        "message": "所有连线必须指向存在的节点"
+      },
+      {
+        "id": "global-004",
+        "type": "semantic",
+        "level": "warning",
+        "message": "图中存在孤立节点（无任何连接）"
+      },
+      {
+        "id": "global-005",
+        "type": "style",
+        "level": "info",
+        "message": "检测到样式不一致，建议使用全局样式更新"
+      }
+    ]
+  },
+
+  "deltaDiff": {
+    "description": "架构对比 Delta 定义",
+    "changeTypes": [
+      { "id": "node-added", "label": "新增节点", "category": "structural" },
+      { "id": "node-removed", "label": "删除节点", "category": "structural" },
+      { "id": "node-moved", "label": "节点移动", "category": "positional" },
+      { "id": "edge-added", "label": "新增连线", "category": "structural" },
+      { "id": "edge-removed", "label": "删除连线", "category": "structural" },
+      { "id": "edge-rerouted", "label": "重路由", "category": "structural" },
+      { "id": "node-modified", "label": "节点属性变化", "category": "semantic" },
+      { "id": "style-changed", "label": "样式变化", "category": "visual" }
+    ],
+    "outputFormat": {
+      "type": "object",
+      "properties": {
+        "before": { "$ref": "#/definitions/DeltaSnapshot" },
+        "after": { "$ref": "#/definitions/DeltaSnapshot" },
+        "delta": {
+          "type": "object",
+          "properties": {
+            "added": { "type": "array", "items": { "$ref": "#/definitions/DeltaChange" } },
+            "removed": { "type": "array", "items": { "$ref": "#/definitions/DeltaChange" } },
+            "modified": { "type": "array", "items": { "$ref": "#/definitions/DeltaChange" } },
+            "moved": { "type": "array", "items": { "$ref": "#/definitions/DeltaChange" } },
+            "rerouted": { "type": "array", "items": { "$ref": "#/definitions/DeltaChange" } }
+          }
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "addedCount": { "type": "number" },
+            "removedCount": { "type": "number" },
+            "modifiedCount": { "type": "number" },
+            "movedCount": { "type": "number" },
+            "reroutedCount": { "type": "number" }
+          }
+        }
+      }
+    }
+  },
+
+  "definitions": {
+    "DeltaSnapshot": {
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "format": "date-time" },
+        "nodeIds": { "type": "array", "items": { "type": "string" } },
+        "edgeIds": { "type": "array", "items": { "type": "string" } },
+        "checksum": { "type": "string" }
+      }
+    },
+    "DeltaChange": {
+      "type": "object",
+      "required": ["id", "type", "changeType"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["node", "edge"] },
+        "changeType": { "type": "string" },
+        "oldValue": { "type": "object" },
+        "newValue": { "type": "object" },
+        "suggestion": { "type": "string" }
+      }
+    }
+  }
+}

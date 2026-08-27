@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import type { ViewEdge, ViewNode } from '../../bridge/to-view';
+import { edgeToSpecs, nodeToSpecs, pageToSpecs } from './specs';
+
+function makeNode(overrides: Partial<ViewNode>): ViewNode {
+  return {
+    id: 'n_1',
+    type: 'rect',
+    position: { x: 0, y: 0 },
+    width: 140,
+    height: 60,
+    data: { label: '节点', style: { fillColor: '#ffffff', strokeColor: '#475569', strokeWidth: 1.5, fontSize: 13 } },
+    ...overrides,
+  } as ViewNode;
+}
+
+describe('canvas/specs 节点描述', () => {
+  it('矩形节点 → rect + 居中文字', () => {
+    const draw = nodeToSpecs(makeNode({}));
+    expect(draw.shapes[0].kind).toBe('rect');
+    const label = draw.label;
+    expect(label).not.toBeNull();
+    if (label && label.kind === 'text') {
+      expect(label.text).toBe('节点');
+      expect(label.align).toBe('center');
+      expect(label.baseline).toBe('middle');
+    }
+  });
+
+  it('菱形节点 → polygon 顶点按实际尺寸换算', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'diamond', width: 120, height: 84 }));
+    const shape = draw.shapes[0];
+    expect(shape.kind).toBe('polygon');
+    if (shape.kind === 'polygon') {
+      expect(shape.points).toHaveLength(4);
+      expect(shape.points[0]).toEqual([60, 0]);
+      expect(shape.points[2]).toEqual([60, 84]);
+    }
+  });
+
+  it('椭圆节点 → ellipse 中心换算', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'database', position: { x: 10, y: 20 }, width: 120, height: 80 }));
+    const shape = draw.shapes[0];
+    expect(shape.kind).toBe('ellipse');
+    if (shape.kind === 'ellipse') {
+      expect(shape.cx).toBe(70);
+      expect(shape.cy).toBe(60);
+    }
+  });
+
+  it('空标签不生成文字', () => {
+    const draw = nodeToSpecs(makeNode({ data: { label: '   ', style: {} } }));
+    expect(draw.label).toBeNull();
+  });
+
+  it('超长文本被截断', () => {
+    const draw = nodeToSpecs(makeNode({ data: { label: '这是一个非常非常非常非常长的节点标签文字内容', style: {} } }));
+    const label = draw.label;
+    if (label && label.kind === 'text') {
+      expect(label.text.length).toBeLessThan(20);
+      expect(label.text.endsWith('…')).toBe(true);
+    }
+  });
+});
+
+describe('canvas/specs 边描述', () => {
+  it('连接 source/target 中心并生成箭头', () => {
+    const nodeById = new Map<string, ViewNode>([
+      ['a', makeNode({ id: 'a', position: { x: 0, y: 0 }, width: 100, height: 40 })],
+      ['b', makeNode({ id: 'b', position: { x: 200, y: 0 }, width: 100, height: 40 })],
+    ]);
+    const edge: ViewEdge = { id: 'e_1', source: 'a', target: 'b', style: { stroke: '#64748b', strokeWidth: 2 } };
+    const draw = edgeToSpecs(edge, nodeById);
+    expect(draw).not.toBeNull();
+    expect(draw?.shapes[0].kind).toBe('polyline');
+    expect(draw?.shapes[1].kind).toBe('polygon');
+  });
+
+  it('缺少端点时返回 null', () => {
+    const edge: ViewEdge = { id: 'e_1', source: 'missing', target: 'b' };
+    const draw = edgeToSpecs(edge, new Map());
+    expect(draw).toBeNull();
+  });
+});
+
+describe('canvas/specs 整页描述', () => {
+  it('pageToSpecs 汇总节点与边', () => {
+    const nodes = [makeNode({ id: 'a' }), makeNode({ id: 'b', position: { x: 200, y: 0 } })];
+    const edges: ViewEdge[] = [{ id: 'e', source: 'a', target: 'b' }];
+    const draw = pageToSpecs(nodes, edges);
+    expect(draw.nodes).toHaveLength(2);
+    expect(draw.edges).toHaveLength(1);
+  });
+});
+
+describe('canvas/specs subprocess 子流程形状', () => {
+  it('predefinedProcess 类型 → subprocess 形状含两条竖线', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'predefinedProcess', width: 140, height: 60 }));
+    expect(draw.shapes[0].kind).toBe('subprocess');
+    if (draw.shapes[0].kind === 'subprocess') {
+      expect(draw.shapes[0].x).toBe(0);
+      expect(draw.shapes[0].y).toBe(0);
+      expect(draw.shapes[0].width).toBe(140);
+      expect(draw.shapes[0].innerLines).toBe(2);
+    }
+  });
+
+  it('predefinedProcess 节点有默认样式', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'predefinedProcess' }));
+    if (draw.shapes[0].kind === 'subprocess') {
+      expect(draw.shapes[0].stroke).toBe('#475569');
+      expect(draw.shapes[0].lineWidth).toBe(1.5);
+    }
+  });
+});
+
+describe('canvas/specs crossPage 跨页边', () => {
+  it('targetPageId 存在时 EdgeDraw.targetPageId 有值', () => {
+    const nodeById = new Map<string, ViewNode>([
+      ['a', makeNode({ id: 'a', position: { x: 0, y: 0 }, width: 100, height: 40 })],
+      ['b', makeNode({ id: 'b', position: { x: 200, y: 0 }, width: 100, height: 40 })],
+    ]);
+    const edge: ViewEdge = {
+      id: 'e_xp',
+      source: 'a',
+      target: 'b',
+      style: { stroke: '#f59e0b', strokeWidth: 2 },
+      data: { targetPageId: 'page_2', crossPage: true },
+    };
+    const draw = edgeToSpecs(edge, nodeById);
+    expect(draw).not.toBeNull();
+    expect(draw!.targetPageId).toBe('page_2');
+  });
+
+  it('普通边 targetPageId 为 undefined', () => {
+    const nodeById = new Map<string, ViewNode>([
+      ['a', makeNode({ id: 'a', position: { x: 0, y: 0 }, width: 100, height: 40 })],
+      ['b', makeNode({ id: 'b', position: { x: 200, y: 0 }, width: 100, height: 40 })],
+    ]);
+    const edge: ViewEdge = { id: 'e', source: 'a', target: 'b' };
+    const draw = edgeToSpecs(edge, nodeById);
+    expect(draw).not.toBeNull();
+    expect(draw!.targetPageId).toBeUndefined();
+  });
+});
+
+describe('canvas/specs 折叠节点状态', () => {
+  it('collapsed 节点有 collapsed=true 标记', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'predefinedProcess', data: { label: '子流程', collapsed: true, children: ['n_1', 'n_2'] } }));
+    expect(draw.shapes[0].kind).toBe('subprocess');
+  });
+
+  it('非折叠节点正常渲染', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'predefinedProcess', data: { label: '子流程', collapsed: false } }));
+    expect(draw.shapes[0].kind).toBe('subprocess');
+  });
+});

@@ -1,0 +1,16 @@
+- generic [ref=e113]:
+  - generic [ref=e114]:
+    - generic [ref=e115]:
+      - generic [ref=e116]: ⬡
+      - generic [ref=e117]: Logic Studio
+    - generic [ref=e118]:
+      - button "导入文档" [ref=e119] [cursor=pointer]
+      - button "+ 新建文档" [ref=e120] [cursor=pointer]
+  - generic [ref=e122] [cursor=pointer]:
+    - generic [ref=e123]:
+      - generic [ref=e124]: 流程图
+      - generic [ref=e126]: 草稿
+    - heading "test-flowchart" [level=3] [ref=e127]
+    - generic [ref=e128]:
+      - generic [ref=e129]: 2026年8月26日
+      - button "删除" [ref=e130]

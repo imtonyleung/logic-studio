@@ -1,0 +1,800 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://logicstudio.app/schemas/lsd-v1.0.json",
+  "title": "Logic Studio Document Schema",
+  "description": ".lsd 单文件数据格式 v1.0 — 结构化 JSON 流程图文档",
+  "type": "object",
+  "required": ["schemaVersion", "meta", "pages"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema 版本标识，v1.0 固定为此值"
+    },
+    "meta": {
+      "$ref": "#/definitions/Meta"
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/Page"
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Asset"
+      }
+    },
+    "versionHistory": {
+      "$ref": "#/definitions/VersionHistory",
+      "description": "版本历史记录（可选，v1.1 引入）"
+    },
+    "settings": {
+      "$ref": "#/definitions/DocumentSettings",
+      "description": "文档全局设置（可选）"
+    }
+  },
+
+  "definitions": {
+
+    "Meta": {
+      "type": "object",
+      "required": ["id", "name", "createdAt", "updatedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{8,32}$",
+          "description": "文档唯一标识符，由客户端或服务端生成"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "文档名称"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "文档描述（可选）"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "创建时间（ISO 8601）"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "最后更新时间（ISO 8601）"
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "作者标识（可选）"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "maxItems": 20,
+          "description": "标签列表（可选，v1.1 引入）"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "public", "team"],
+          "default": "private",
+          "description": "可见性（可选，默认 private）"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "文档图标（emoji 或 iconfont 名称，可选）"
+        }
+      }
+    },
+
+    "Page": {
+      "type": "object",
+      "required": ["id", "name", "nodes", "edges"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$",
+          "description": "页面唯一标识符"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "页面名称"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Node"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Edge"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Group"
+          },
+          "description": "分组容器（可选）"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Layer"
+          },
+          "description": "图层（可选）"
+        },
+        "viewport": {
+          "$ref": "#/definitions/ViewportState",
+          "description": "视图状态（可选）"
+        },
+        "background": {
+          "type": "string",
+          "description": "背景颜色或图片 URL（可选）"
+        },
+        "grid": {
+          "$ref": "#/definitions/GridSettings",
+          "description": "网格设置（可选）"
+        }
+      }
+    },
+
+    "Node": {
+      "type": "object",
+      "required": ["id", "type", "x", "y", "width", "height", "label", "style"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^n_[a-zA-Z0-9_-]{1,32}$",
+          "description": "节点唯一 ID，前缀 n_ 便于与 edge 区分"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "rect", "roundRect", "diamond", "hexagon", "circle",
+            "cylinder", "page", "cloud", "database", "image",
+            "process", "decision", "terminator", "data", "document",
+            "manualOperation", "predefinedProcess", "card", "tape",
+            "actor", "boundary", "entity", "relationship",
+            "useCase", "activity", "state", "message", "lifeseline",
+            "selfContainedSystem", "externalEntity"
+          ],
+          "description": "节点类型，涵盖流程图/BPMN/UML/ER 等场景"
+        },
+        "x": {
+          "type": "number",
+          "description": "画布 X 坐标（像素）"
+        },
+        "y": {
+          "type": "number",
+          "description": "画布 Y 坐标（像素）"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "节点宽度（像素）"
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "节点高度（像素）"
+        },
+        "label": {
+          "type": "string",
+          "description": "节点文字标签"
+        },
+        "labelPosition": {
+          "type": "string",
+          "enum": ["center", "top", "bottom", "left", "right"],
+          "default": "center",
+          "description": "标签位置（可选）"
+        },
+        "style": {
+          "$ref": "#/definitions/NodeStyle"
+        },
+        "data": {
+          "type": "object",
+          "description": "扩展数据槽，存储业务相关任意 JSON",
+          "additionalProperties": true
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Port"
+          },
+          "description": "连接端口列表（可选，v1.2 引入）"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "子节点 ID 列表，用于折叠/展开功能（可选）"
+        },
+        "collapsed": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否折叠（可选）"
+        },
+        "zIndex": {
+          "type": "number",
+          "description": "渲染层级（可选，默认 0）"
+        },
+        "rotation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "description": "旋转角度（可选，默认 0）"
+        }
+      }
+    },
+
+    "NodeStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fillColor": {
+          "type": "string",
+          "pattern": "^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$",
+          "description": "填充颜色（HEX）"
+        },
+        "fillOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1,
+          "description": "填充不透明度（0~1）"
+        },
+        "strokeColor": {
+          "type": "string",
+          "pattern": "^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$",
+          "description": "边框颜色（HEX）"
+        },
+        "strokeWidth": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1,
+          "description": "边框宽度（像素）"
+        },
+        "strokeDashArray": {
+          "type": "string",
+          "description": "边框虚线模式（如 '5,5'）"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "整体不透明度"
+        },
+        "fontSize": {
+          "type": "number",
+          "minimum": 8,
+          "maximum": 72,
+          "description": "字体大小（像素）"
+        },
+        "fontFamily": {
+          "type": "string",
+          "description": "字体名称"
+        },
+        "fontWeight": {
+          "type": "string",
+          "enum": ["normal", "bold", "100", "200", "300", "400", "500", "600", "700", "800", "900"],
+          "description": "字重"
+        },
+        "textAlign": {
+          "type": "string",
+          "enum": ["left", "center", "right"],
+          "description": "文字对齐（可选）"
+        },
+        "textWrap": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否自动换行"
+        },
+        "borderRadius": {
+          "type": "number",
+          "minimum": 0,
+          "description": "圆角半径（像素，对 roundRect 有效）"
+        },
+        "icon": {
+          "type": "string",
+          "description": "节点图标（iconfont 名称或 emoji）"
+        },
+        "iconPosition": {
+          "type": "string",
+          "enum": ["before", "after"],
+          "default": "before",
+          "description": "图标相对于文字的位置"
+        },
+        "shadow": {
+          "$ref": "#/definitions/ShadowStyle",
+          "description": "阴影样式（可选）"
+        },
+        "gradient": {
+          "$ref": "#/definitions/GradientStyle",
+          "description": "渐变填充（可选，覆盖 fillColor）"
+        },
+        "className": {
+          "type": "string",
+          "description": "CSS 类名（可选，HTML 导出用）"
+        }
+      }
+    },
+
+    "ShadowStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "type": "string",
+          "description": "阴影颜色（默认黑色半透明）"
+        },
+        "blur": {
+          "type": "number",
+          "default": 4,
+          "description": "模糊半径（像素）"
+        },
+        "offsetX": {
+          "type": "number",
+          "default": 2,
+          "description": "水平偏移（像素）"
+        },
+        "offsetY": {
+          "type": "number",
+          "default": 2,
+          "description": "垂直偏移（像素）"
+        },
+        "spread": {
+          "type": "number",
+          "default": 0,
+          "description": "扩散半径（像素）"
+        }
+      }
+    },
+
+    "GradientStyle": {
+      "type": "object",
+      "required": ["type", "colors"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["linear", "radial"],
+          "description": "渐变类型"
+        },
+        "colors": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["color", "offset"],
+            "properties": {
+              "color": { "type": "string" },
+              "offset": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          },
+          "description": "渐变色标列表"
+        },
+        "angle": {
+          "type": "number",
+          "description": "线性渐变角度（0~360，仅 linear 类型）"
+        },
+        "x1": { "type": "number", "description": "渐变起点 X（径向渐变用）" },
+        "y1": { "type": "number", "description": "渐变起点 Y（径向渐变用）" },
+        "x2": { "type": "number", "description": "渐变终点 X（径向渐变用）" },
+        "y2": { "type": "number", "description": "渐变终点 Y（径向渐变用）" }
+      }
+    },
+
+    "Edge": {
+      "type": "object",
+      "required": ["id", "from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^e_[a-zA-Z0-9_-]{1,32}$",
+          "description": "连线唯一 ID，前缀 e_ 便于与 node 区分"
+        },
+        "from": {
+          "type": "string",
+          "description": "源节点 ID"
+        },
+        "to": {
+          "type": "string",
+          "description": "目标节点 ID"
+        },
+        "fromPort": {
+          "type": "string",
+          "description": "源端口 ID（可选）"
+        },
+        "toPort": {
+          "type": "string",
+          "description": "目标端口 ID（可选）"
+        },
+        "label": {
+          "type": "string",
+          "description": "连线标签（可选）"
+        },
+        "labelPosition": {
+          "type": "object",
+          "properties": {
+            "offsetX": { "type": "number" },
+            "offsetY": { "type": "number" }
+          },
+          "description": "标签偏移（可选）"
+        },
+        "style": {
+          "$ref": "#/definitions/EdgeStyle"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["default", "bpmn", "entity", "sequence", "state"],
+          "default": "default",
+          "description": "连线类型，影响路由和箭头样式"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Point"
+          },
+          "description": "自定义路径点（可选，留空则自动路由）"
+        },
+        "animated": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否动画（流动效果，可选）"
+        },
+        "order": {
+          "type": "number",
+          "description": "连线渲染优先级（可选，数值越小越先渲染）"
+        },
+        "sourceHandle": {
+          "type": "string",
+          "description": "React Flow 兼容的 source handle（可选）"
+        },
+        "targetHandle": {
+          "type": "string",
+          "description": "React Flow 兼容的 target handle（可选）"
+        }
+      }
+    },
+
+    "EdgeStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strokeColor": {
+          "type": "string",
+          "pattern": "^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$",
+          "description": "连线颜色（HEX）"
+        },
+        "strokeWidth": {
+          "type": "number",
+          "minimum": 0.5,
+          "default": 2,
+          "description": "连线宽度（像素）"
+        },
+        "dashArray": {
+          "type": "string",
+          "description": "虚线模式（如 '5,5'、'2,3'）"
+        },
+        "arrowhead": {
+          "type": "string",
+          "enum": ["none", "classic", "block", "circle", "triangle", "diamond"],
+          "default": "classic",
+          "description": "箭头样式"
+        },
+        "arrowheadSize": {
+          "type": "number",
+          "description": "箭头大小（像素，可选）"
+        },
+        "curviness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "曲线程度（0=直线，1=最大曲率）"
+        },
+        "className": {
+          "type": "string",
+          "description": "CSS 类名（可选）"
+        }
+      }
+    },
+
+    "Point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+
+    "Port": {
+      "type": "object",
+      "required": ["id", "side"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "端口唯一 ID"
+        },
+        "side": {
+          "type": "string",
+          "enum": ["top", "right", "bottom", "left"],
+          "description": "端口所在边"
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "在该边上的相对位置（0~1）"
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "在该边上的相对位置（0~1）"
+        }
+      }
+    },
+
+    "Group": {
+      "type": "object",
+      "required": ["id", "name", "nodes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^g_[a-zA-Z0-9_-]{1,32}$",
+          "description": "分组唯一 ID，前缀 g_"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "nodes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "属于该分组的节点 ID 列表"
+        },
+        "style": {
+          "$ref": "#/definitions/GroupStyle"
+        },
+        "parentId": {
+          "type": "string",
+          "description": "父分组 ID（支持嵌套，可选）"
+        }
+      }
+    },
+
+    "GroupStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fillColor": { "type": "string" },
+        "strokeColor": { "type": "string" },
+        "strokeWidth": { "type": "number" },
+        "labelFontSize": { "type": "number" },
+        "labelFontColor": { "type": "string" },
+        "borderRadius": { "type": "number" },
+        "padding": { "type": "number" }
+      }
+    },
+
+    "Layer": {
+      "type": "object",
+      "required": ["id", "name", "visible", "nodes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^l_[a-zA-Z0-9_-]{1,32}$",
+          "description": "图层唯一 ID，前缀 l_"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "visible": {
+          "type": "boolean",
+          "default": true
+        },
+        "locked": {
+          "type": "boolean",
+          "default": false
+        },
+        "nodes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "该图层中的节点 ID 列表"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "图层整体透明度（可选）"
+        }
+      }
+    },
+
+    "ViewportState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "画布 X 偏移（像素）"
+        },
+        "y": {
+          "type": "number",
+          "description": "画布 Y 偏移（像素）"
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5.0,
+          "default": 1.0,
+          "description": "缩放比例（0.1 ~ 5.0）"
+        }
+      }
+    },
+
+    "GridSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "visible": {
+          "type": "boolean",
+          "default": false
+        },
+        "size": {
+          "type": "number",
+          "default": 20,
+          "description": "网格间距（像素）"
+        },
+        "color": {
+          "type": "string",
+          "description": "网格颜色（默认灰色）"
+        }
+      }
+    },
+
+    "Asset": {
+      "type": "object",
+      "required": ["id", "type", "name", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^a_[a-zA-Z0-9_-]{1,32}$",
+          "description": "资产唯一 ID，前缀 a_"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["template", "component", "library"],
+          "description": "资产类型"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "data": {
+          "type": "object",
+          "description": "资产数据，结构与 Node 或 Page 一致"
+        },
+        "preview": {
+          "type": "string",
+          "description": "缩略图（Base64 或 CDN URL，可选）"
+        },
+        "category": {
+          "type": "string",
+          "description": "分类标签（可选）"
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "资产标签（可选）"
+        }
+      }
+    },
+
+    "VersionHistory": {
+      "type": "object",
+      "required": ["versions", "currentVersionId"],
+      "additionalProperties": false,
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/VersionRecord"
+          }
+        },
+        "currentVersionId": {
+          "type": "string"
+        }
+      }
+    },
+
+    "VersionRecord": {
+      "type": "object",
+      "required": ["id", "timestamp", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "summary": { "type": "string" },
+        "schemaVersion": { "type": "string" },
+        "patch": {
+          "type": "string",
+          "description": "本次变更的 diff 内容（可选）"
+        }
+      }
+    },
+
+    "DocumentSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark", "system"],
+          "default": "light"
+        },
+        "snapToGrid": {
+          "type": "boolean",
+          "default": true
+        },
+        "defaultNodeSize": {
+          "type": "object",
+          "properties": {
+            "width": { "type": "number", "default": 160 },
+            "height": { "type": "number", "default": 80 }
+          }
+        },
+        "exportFormat": {
+          "type": "string",
+          "enum": ["png", "svg", "pdf", "html"],
+          "default": "png"
+        },
+        "autoSave": {
+          "type": "boolean",
+          "default": true
+        },
+        "undoLimit": {
+          "type": "number",
+          "default": 50,
+          "description": "撤销步数上限"
+        }
+      }
+    }
+  }
+}

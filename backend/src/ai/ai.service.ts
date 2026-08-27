@@ -1,0 +1,579 @@
+import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Client } from 'pg';
+import { AiTokenManager, AiProvider as TokenProvider, UserAiToken } from './ai-token-manager';
+import { AiProviderFactory, AiProvider, LlmResponse } from './ai.provider';
+import { DocParseService, DocParseResult } from './doc-parse.service';
+import type { LsdDocument, Node, Edge, Page, NodeType } from '../../../schema/lsd-schema-v1.0';
+import { ImportService } from '../import/import.service';
+
+export type AITaskMode = 'route-a' | 'route-b' | 'audit' | 'chat';
+
+export interface AiRouteARequest {
+  mode: 'route-a';
+  /** Document content (plain text or parsed result) */
+  documentContent: string;
+  /** Optional: desired diagram type, default from AI inference */
+  suggestedType?: string;
+}
+
+export interface AiRouteBRequest {
+  mode: 'route-b';
+  /** Existing LS-IR graph as reference */
+  graphData: LsdDocument;
+  /** User's intent/instruction in natural language */
+  instruction: string;
+}
+
+export interface AiAuditRequest {
+  mode: 'audit';
+  graphData: LsdDocument;
+  checks?: string[]; // optional override of default check list
+}
+
+export interface AiChatRequest {
+  mode: 'chat';
+  conversationId?: string;
+  message: string;
+  graphContext?: LsdDocument;
+}
+
+export interface AiConversationMessage {
+  id: string;
+  conversationId: string;
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  tokensUsed: number;
+  createdAt: string;
+}
+
+export interface AiConversation {
+  id: string;
+  userId: string;
+  mode: AITaskMode;
+  title: string;
+  messages: AiConversationMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiResult<T = any> {
+  success: boolean;
+  mode: AITaskMode;
+  data?: T;
+  conversationId?: string;
+  error?: string;
+  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+}
+
+/** System prompt template for each route */
+const SYSTEM_PROMPTS = {
+  'route-a': `你是 Logic Studio (思图) 的 AI 绘图助手。
+你的任务是将用户提供的文档内容（需求说明、流程描述等）自动分析并生成标准流程图。
+
+LS-IR 格式规范：
+- schemaVersion: "1.0"
+- meta: { id, name, createdAt, updatedAt }
+- pages: Array<{ id, name, nodes[], edges[] }>
+- Node: { id, type("process"|"decision"|"terminator"|"database"|"document"|"manualOperation"|"predefinedProcess"), x, y, width, height, label, style }
+- Edge: { id, from, to, label?, style }
+- type 必须是上述枚举值之一
+
+要求：
+1. 仔细理解文档内容，识别所有步骤、判断节点和结束点
+2. 生成布局合理的流程图（x: 0~800, y: 0~600）
+3. 输出纯 JSON，不要有任何 markdown 包裹或其他文字
+4. 使用有意义的中文标签
+5. 决策节点用菱形，开始/结束用圆角矩形`,
+
+  'route-b': `你是 Logic Studio (思图) 的 AI 辅助绘图助手。
+用户已经绘制了流程图的草稿或基础版本，你需要根据用户的自然语言指令来修改和完善它。
+
+操作指南：
+1. 理解用户的意图（添加节点、修改标签、调整布局、修正逻辑等）
+2. 返回修改后的完整 LS-IR JSON
+3. 保持原有节点不变，只按要求修改或新增
+4. 输出纯 JSON，不要有任何 markdown 包裹`,
+
+  'audit': `你是 Logic Studio (思图) 的流程图审核专家。
+请分析以下流程图，发现以下类型的问题：
+
+检查项：
+- 完整性：是否有缺失的节点或断开的连接
+- 规范性：节点类型是否正确使用
+- 一致性：标签命名是否一致
+- 逻辑性：流程是否有死循环或不可达节点
+- 可视化：布局是否合理
+
+请输出 JSON 格式：
+{
+  "issues": [
+    { "type": "completeness|standard|consistency|logic|layout", "severity": "error|warning|info", "nodeId": "...", "message": "..." }
+  ],
+  "summary": { "errors": N, "warnings": N, "infos": N },
+  "suggestions": ["..."]
+}`,
+
+  'chat': `你是 Logic Studio (思图) 的 AI 助手，擅长流程图设计和分析。
+请根据对话上下文回答用户问题，必要时可以引用当前流程图内容。`,
+};
+
+@Injectable()
+export class AIService {
+  private readonly logger = new Logger(AIService.name);
+  private db: Client;
+
+  constructor(
+    private configService: ConfigService,
+    private readonly tokenManager: AiTokenManager,
+    private readonly docParse: DocParseService,
+    private readonly importService: ImportService,
+  ) {
+    const dbUrl = configService.get('DATABASE_URL');
+    if (dbUrl) {
+      this.db = new Client({ connectionString: dbUrl });
+      this.db.connect().catch(err => this.logger.error('DB connect error:', err.message));
+    }
+  }
+
+  // ── Token Management (delegated to AiTokenManager) ──
+
+  async listProviders(userId: string): Promise<string[]> {
+    return this.tokenManager.listProviders(userId);
+  }
+
+  async getTokenInfo(userId: string, provider: TokenProvider): Promise<UserAiToken | null> {
+    return this.tokenManager.getTokenInfo(userId, provider);
+  }
+
+  async setupToken(userId: string, provider: TokenProvider, apiKey: string, config: { baseUrl?: string; model?: string } = {}): Promise<UserAiToken> {
+    if (!apiKey || apiKey.length < 8) throw new BadRequestException('API Key 太短，至少 8 个字符');
+    return this.tokenManager.setToken(userId, provider, apiKey, { provider, ...config });
+  }
+
+  async deleteToken(userId: string, provider: TokenProvider): Promise<void> {
+    await this.tokenManager.deleteToken(userId, provider);
+  }
+
+  // ── Route A: Document → Diagram ──
+
+  /**
+   * Route A: 导入文件 → AI 读取理解 → 生成 LS-IR 流程图
+   * 支持 .txt, .md, .docx, .vsdx, .mmd, .puml
+   */
+  async routeA(
+    userId: string,
+    fileBuffer: Buffer,
+    filename: string,
+    mimetype: string,
+  ): Promise<AiResult<LsdDocument>> {
+    const start = Date.now();
+    this.logger.log(`Route A: Processing ${filename}`);
+
+    const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+
+    // Step 1: Parse file to text or LS-IR directly
+    let documentContent: string;
+    let directLsd: LsdDocument | null = null;
+
+    try {
+      if (['vsdx', 'vsd'].includes(ext)) {
+        // Visio: import service parses directly to LS-IR
+        const importResult = await this.importService.importFile(userId, fileBuffer, filename, mimetype);
+        if (!importResult.success || !importResult.lsd) {
+          throw new Error(importResult.error || 'Visio import failed');
+        }
+        directLsd = importResult.lsd;
+        documentContent = `Visio 文件已解析为 ${importResult.nodeCount} 个节点，${importResult.edgeCount} 条边。如需进一步优化请告诉我。`;
+        this.logger.log(`Visio imported: ${importResult.nodeCount} nodes, ${importResult.edgeCount} edges`);
+      } else if (['mmd', 'mermaid'].includes(ext)) {
+        const text = fileBuffer.toString('utf-8');
+        directLsd = this._mermaidToLsd(text, filename);
+        documentContent = `Mermaid 流程图已解析，包含 ${directLsd.pages[0]?.nodes.length ?? 0} 个节点。`;
+      } else if (['puml', 'plantuml'].includes(ext)) {
+        const text = fileBuffer.toString('utf-8');
+        directLsd = this._plantumlToLsd(text, filename);
+        documentContent = `PlantUML 流程图已解析，包含 ${directLsd.pages[0]?.nodes.length ?? 0} 个节点。`;
+      } else {
+        // .txt, .md, .docx → parse to text
+        const parseResult = await this.docParse.parse(fileBuffer, filename);
+        documentContent = parseResult.text;
+        if (documentContent.length > 20000) {
+          documentContent = documentContent.slice(0, 20000) + '\n...[内容已截断]';
+        }
+      }
+    } catch (err) {
+      this.logger.error(`File parsing failed: ${err.message}`);
+      return { success: false, mode: 'route-a', error: `文件解析失败: ${err.message}` };
+    }
+
+    // Step 2: If we already have LS-IR, just return it (no AI needed for direct formats)
+    if (directLsd) {
+      return {
+        success: true,
+        mode: 'route-a',
+        data: directLsd,
+        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      };
+    }
+
+    // Step 3: AI generates diagram from text content
+    return this._generateFromText(userId, documentContent, filename);
+  }
+
+  private async _generateFromText(
+    userId: string,
+    content: string,
+    filename: string,
+  ): Promise<AiResult<LsdDocument>> {
+    const providerConfig = await this._getProviderConfig(userId);
+    if (!providerConfig) {
+      return { success: false, mode: 'route-a', error: '未配置 AI Token，请先在设置中配置 API Key' };
+    }
+
+    const provider = AiProviderFactory.create(providerConfig.provider, this.configService);
+    provider.setCredentials(providerConfig.token, { baseUrl: providerConfig.baseUrl ?? undefined, model: providerConfig.model ?? undefined });
+
+    const prompt = `${SYSTEM_PROMPTS['route-a']}\n\n用户文档内容（来自文件: ${filename}）：\n${content}\n\n请生成完整的 LS-IR JSON 流程图：`;
+
+    try {
+      const response = await provider.chat([
+        { role: 'system' as const, content: SYSTEM_PROMPTS['route-a'] },
+        { role: 'user' as const, content: prompt },
+      ]);
+
+      const lsd = this._parseLsdFromAiResponse(response.text, filename);
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'route-a');
+      return { success: true, mode: 'route-a', data: lsd, usage: response.usage };
+    } catch (err) {
+      this.logger.error(`AI generation failed: ${err.message}`);
+      return { success: false, mode: 'route-a', error: `AI 生成失败: ${err.message}` };
+    }
+  }
+
+  // ── Route B: Sketch → AI-Assisted Diagram ──
+
+  /**
+   * Route B: 用户在编辑器中画草图/描述 → AI 理解意图 → 完善为正式流程图
+   */
+  async routeB(
+    userId: string,
+    graphData: LsdDocument,
+    instruction: string,
+  ): Promise<AiResult<LsdDocument>> {
+    this.logger.log('Route B: AI-assisted diagram refinement');
+
+    const providerConfig = await this._getProviderConfig(userId);
+    if (!providerConfig) {
+      return { success: false, mode: 'route-b', error: '未配置 AI Token' };
+    }
+
+    const provider = AiProviderFactory.create(providerConfig.provider, this.configService);
+    provider.setCredentials(providerConfig.token, { baseUrl: providerConfig.baseUrl, model: providerConfig.model });
+
+    const currentGraphSummary = this._summarizeGraph(graphData);
+    const prompt = `${SYSTEM_PROMPTS['route-b']}\n\n当前流程图状态：\n${currentGraphSummary}\n\n用户指令：${instruction}\n\n请返回修改后的完整 LS-IR JSON：`;
+
+    try {
+      const response = await provider.chat([
+        { role: 'system' as const, content: SYSTEM_PROMPTS['route-b'] },
+        { role: 'user' as const, content: prompt },
+      ]);
+
+      const lsd = this._parseLsdFromAiResponse(response.text, 'route-b-refined');
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'route-b');
+      return { success: true, mode: 'route-b', data: lsd, usage: response.usage };
+    } catch (err) {
+      this.logger.error(`Route B failed: ${err.message}`);
+      return { success: false, mode: 'route-b', error: `AI 处理失败: ${err.message}` };
+    }
+  }
+
+  // ── Audit ──
+
+  async auditGraph(userId: string, graphData: LsdDocument): Promise<AiResult<{ issues: any; summary: any; suggestions: string[] }>> {
+    this.logger.log('Audit: Analyzing graph');
+
+    const providerConfig = await this._getProviderConfig(userId);
+    if (!providerConfig) {
+      return { success: false, mode: 'audit', error: '未配置 AI Token' };
+    }
+
+    const provider = AiProviderFactory.create(providerConfig.provider, this.configService);
+    provider.setCredentials(providerConfig.token, { baseUrl: providerConfig.baseUrl, model: providerConfig.model });
+
+    const graphSummary = this._summarizeGraph(graphData);
+    const prompt = `${SYSTEM_PROMPTS['audit']}\n\n流程图内容：\n${graphSummary}\n\n请输出审核结果 JSON：`;
+
+    try {
+      const response = await provider.chat([
+        { role: 'system' as const, content: SYSTEM_PROMPTS['audit'] },
+        { role: 'user' as const, content: prompt },
+      ]);
+
+      let auditResult: { issues: any[]; summary: any; suggestions: string[] };
+      try {
+        auditResult = JSON.parse(response.text);
+      } catch {
+        auditResult = { issues: [], summary: { errors: 0, warnings: 0, infos: 0 }, suggestions: [response.text] };
+      }
+
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'audit');
+      return { success: true, mode: 'audit', data: auditResult, usage: response.usage };
+    } catch (err) {
+      this.logger.error(`Audit failed: ${err.message}`);
+      return { success: false, mode: 'audit', error: `审核失败: ${err.message}` };
+    }
+  }
+
+  // ── Chat ──
+
+  async chat(userId: string, request: AiChatRequest): Promise<AiResult<string>> {
+    this.logger.log(`Chat: mode=${request.mode}`);
+
+    const providerConfig = await this._getProviderConfig(userId);
+    if (!providerConfig) {
+      return { success: false, mode: 'chat', error: '未配置 AI Token' };
+    }
+
+    const provider = AiProviderFactory.create(providerConfig.provider, this.configService);
+    provider.setCredentials(providerConfig.token, { baseUrl: providerConfig.baseUrl, model: providerConfig.model });
+
+    // Build conversation context
+    let messages: Array<{ role: string; content: string }> = [];
+
+    if (request.conversationId) {
+      // Load conversation history
+      messages = await this._loadConversationHistory(request.conversationId);
+    }
+
+    // Add graph context if provided
+    if (request.graphContext) {
+      messages.push({
+        role: 'system',
+        content: `当前流程图上下文：\n${this._summarizeGraph(request.graphContext)}`,
+      });
+    }
+
+    // Add user message
+    messages.push({ role: 'user', content: request.message });
+
+    try {
+      const response = await provider.chat(messages as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>);
+
+      // Save assistant response to conversation
+      const conversationId = request.conversationId || await this._createConversation(userId, 'chat');
+      await this._saveMessage(conversationId, 'assistant', response.text, response.usage?.totalTokens || 0);
+
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'chat');
+      return { success: true, mode: 'chat', data: response.text, conversationId, usage: response.usage };
+    } catch (err) {
+      this.logger.error(`Chat failed: ${err.message}`);
+      return { success: false, mode: 'chat', error: `聊天失败: ${err.message}` };
+    }
+  }
+
+  // ── Conversation Management ──
+
+  async getConversations(userId: string): Promise<AiConversation[]> {
+    if (!this.db) return [];
+    const r = await this.db.query(
+      'SELECT id, user_id as "userId", mode, title, created_at as "createdAt", updated_at as "updatedAt" FROM ai_conversations WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 20',
+      [userId],
+    );
+    const conversations: AiConversation[] = [];
+    for (const row of r.rows) {
+      const msgs = await this._loadConversationHistory(row.id);
+      conversations.push({ ...row, messages: msgs });
+    }
+    return conversations;
+  }
+
+  async getConversation(userId: string, conversationId: string): Promise<AiConversation | null> {
+    if (!this.db) return null;
+    const r = await this.db.query(
+      'SELECT id, user_id as "userId", mode, title, created_at as "createdAt", updated_at as "updatedAt" FROM ai_conversations WHERE id=$1 AND user_id=$2',
+      [conversationId, userId],
+    );
+    if (!r.rows[0]) return null;
+    const msgs = await this._loadConversationHistory(conversationId);
+    return { ...r.rows[0], messages: msgs };
+  }
+
+  async deleteConversation(userId: string, conversationId: string): Promise<boolean> {
+    if (!this.db) return false;
+    const r = await this.db.query('DELETE FROM ai_conversations WHERE id=$1 AND user_id=$2', [conversationId, userId]);
+    return Boolean(r.rowCount && r.rowCount > 0);
+  }
+
+  // ── Private Helpers ──
+
+  private async _getProviderConfig(userId: string): Promise<{ provider: string; token: string; baseUrl: string; model: string } | null> {
+    // Try to find a configured provider
+    const providers = await this.tokenManager.listProviders(userId);
+    if (providers.length === 0) return null;
+
+    const provider = providers[0] as TokenProvider;
+    const info = await this.tokenManager.getTokenInfo(userId, provider);
+    if (!info) return null;
+
+    const decrypted = await this.tokenManager.getDecrypteToken(userId, provider);
+    return {
+      provider,
+      token: decrypted.token,
+      baseUrl: decrypted.baseUrl,
+      model: decrypted.model,
+    };
+  }
+
+  private async _createConversation(userId: string, mode: AITaskMode): Promise<string> {
+    if (!this.db) return '';
+    const r = await this.db.query(
+      'INSERT INTO ai_conversations (id, user_id, mode, title, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, NOW(), NOW()) RETURNING id',
+      [userId, mode, `${mode === 'chat' ? 'AI 对话' : 'AI 绘图'} ${new Date().toLocaleTimeString()}`],
+    );
+    return r.rows[0].id;
+  }
+
+  private async _saveMessage(conversationId: string, role: string, content: string, tokensUsed: number): Promise<void> {
+    if (!this.db) return;
+    await this.db.query(
+      'INSERT INTO ai_messages (id, conversation_id, role, content, tokens_used, created_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, NOW())',
+      [conversationId, role, content, tokensUsed],
+    );
+    // Update conversation updated_at
+    await this.db.query('UPDATE ai_conversations SET updated_at=NOW() WHERE id=$1', [conversationId]);
+  }
+
+  private async _loadConversationHistory(conversationId: string): Promise<AiConversationMessage[]> {
+    if (!this.db) return [];
+    const r = await this.db.query(
+      'SELECT id, conversation_id as "conversationId", role, content, tokens_used as "tokensUsed", created_at as "createdAt" FROM ai_messages WHERE conversation_id=$1 ORDER BY created_at ASC',
+      [conversationId],
+    );
+    return r.rows;
+  }
+
+  private async _recordUsage(userId: string, tokens: number, mode: string): Promise<void> {
+    if (!this.db) return;
+    const now = new Date();
+    const month = now.toISOString().slice(0, 7);
+    await this.db.query(
+      `INSERT INTO user_ai_usage (id, user_id, provider, model, period_month, input_tokens, output_tokens, request_count, estimated_cost, currency, created_at, updated_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 0, 1, $6, 'USD', $7, $8)
+       ON CONFLICT (user_id, provider, period_month) DO UPDATE SET
+         input_tokens = user_ai_usage.input_tokens + $5,
+         request_count = user_ai_usage.request_count + 1,
+         estimated_cost = user_ai_usage.estimated_cost + $6,
+         updated_at = $8`,
+      [userId, 'openai', 'gpt-4o-mini', month, tokens, tokens * 0.00001, now, now],
+    );
+  }
+
+  private _summarizeGraph(graph: LsdDocument): string {
+    if (!graph.pages || graph.pages.length === 0) return '空图';
+    const page = graph.pages[0];
+    const nodes = page.nodes ?? [];
+    const edges = page.edges ?? [];
+    return `共 ${nodes.length} 个节点，${edges.length} 条边。\n节点: ${nodes.map(n => `${n.id}(${n.type}): ${n.label}`).join(', ')}\n边: ${edges.map(e => `${e.from} → ${e.to}${e.label ? ` [${e.label}]` : ''}`).join(', ')}`;
+  }
+
+  private _parseLsdFromAiResponse(text: string, filename: string): LsdDocument {
+    // Try to extract JSON from response (handle markdown code blocks)
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('AI 响应中未找到有效 JSON');
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(jsonMatch[0]);
+    } catch {
+      throw new Error('AI 响应 JSON 解析失败');
+    }
+
+    // Validate and normalize
+    return {
+      schemaVersion: '1.0',
+      meta: {
+        id: parsed.meta?.id || `ai_${Date.now()}`,
+        name: parsed.meta?.name || filename.replace(/\.[^.]+$/, ''),
+        createdAt: parsed.meta?.createdAt || new Date().toISOString(),
+        updatedAt: parsed.meta?.updatedAt || new Date().toISOString(),
+      },
+      pages: (parsed.pages || []).map((page: any, i: number) => ({
+        id: page.id || `page-${i}`,
+        name: page.name || `页面 ${i + 1}`,
+        nodes: (page.nodes || []).map((n: any) => ({
+          id: n.id || `n_${Math.random().toString(36).slice(2, 8)}`,
+          type: n.type as NodeType,
+          x: n.x || 100 + Math.random() * 400,
+          y: n.y || 100 + Math.random() * 300,
+          width: n.width || 120,
+          height: n.height || 60,
+          label: n.label || '',
+          style: n.style || {},
+        })),
+        edges: (page.edges || []).map((e: any) => ({
+          id: e.id || `e_${Math.random().toString(36).slice(2, 8)}`,
+          from: e.from,
+          to: e.to,
+          label: e.label,
+          style: e.style || {},
+        })),
+      })),
+    };
+  }
+
+  private _mermaidToLsd(code: string, filename: string): LsdDocument {
+    const { parseMermaid } = require('../import-mermaid/mermaid.converter');
+    const result = parseMermaid(code);
+    const nodes: Node[] = result.nodes.map((n, i) => ({
+      id: `n_${i}`,
+      type: n.type as NodeType,
+      x: 100 + (i % 5) * 160,
+      y: 100 + Math.floor(i / 5) * 100,
+      width: 120,
+      height: 60,
+      label: n.label,
+      style: {},
+    }));
+    const edges: Edge[] = result.edges.map((e, i) => ({
+      id: `e_${i}`,
+      from: `n_${result.nodes.findIndex(n => n.id === e.from)}`,
+      to: `n_${result.nodes.findIndex(n => n.id === e.to)}`,
+      label: e.label,
+      style: {},
+    }));
+    return {
+      schemaVersion: '1.0',
+      meta: { id: `mermaid_${Date.now()}`, name: filename, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+      pages: [{ id: 'page-1', name: '页面 1', nodes, edges }],
+    };
+  }
+
+  private _plantumlToLsd(code: string, filename: string): LsdDocument {
+    const { parsePlantUml } = require('../import-plantuml/plantuml.converter');
+    const result = parsePlantUml(code);
+    const nodes: Node[] = result.nodes.map((n, i) => ({
+      id: `n_${i}`,
+      type: n.type as NodeType,
+      x: 100 + (i % 5) * 160,
+      y: 100 + Math.floor(i / 5) * 100,
+      width: 120,
+      height: 60,
+      label: n.label,
+      style: {},
+    }));
+    const edges: Edge[] = result.edges.map((e, i) => ({
+      id: `e_${i}`,
+      from: `n_${result.nodes.findIndex(n => n.id === e.from)}`,
+      to: `n_${result.nodes.findIndex(n => n.id === e.to)}`,
+      label: e.label,
+      style: {},
+    }));
+    return {
+      schemaVersion: '1.0',
+      meta: { id: `plantuml_${Date.now()}`, name: filename, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+      pages: [{ id: 'page-1', name: '页面 1', nodes, edges }],
+    };
+  }
+}

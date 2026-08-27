@@ -1,0 +1,273 @@
+/**
+ * Logic Studio - 全局样式（UI 视觉规范 v1）
+ *
+ * 主题机制：<html data-theme="dark|light"> 属性驱动。
+ * 所有颜色、字体、圆角、字阶均通过 CSS 变量（token）引用，
+ * 组件内禁止硬编码色值。
+ */
+
+/* ============================================
+   字体栈 Token
+   ============================================ */
+:root {
+  --lsd-font-sans: 'Inter', 'Noto Sans SC', 'Microsoft YaHei', -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --lsd-font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Courier New', monospace;
+  --lsd-font-serif: 'Noto Serif SC', 'Songti SC', Georgia, serif;
+
+  /* 字阶 */
+  --lsd-text-headline: 1.5rem;
+  --lsd-text-title: 0.875rem;
+  --lsd-text-body: 0.8rem;
+  --lsd-text-label: 0.625rem;
+
+  /* 圆角 */
+  --lsd-radius-sm: 0.5rem;
+  --lsd-radius-md: 1rem;
+}
+
+/* ============================================
+   深色主题（默认）
+   ============================================ */
+:root,
+[data-theme='dark'] {
+  /* 基础 */
+  --lsd-bg: #0b1220;
+  --lsd-panel: rgba(19, 28, 46, 0.55);
+  --lsd-panel-solid: #131c2e;
+  --lsd-text: #e6edf3;
+  --lsd-text-muted: #8493a6;
+  --lsd-border: #1e2a40;
+  --lsd-border-strong: #334b6e;
+
+  /* 语义色 — 描边 */
+  --lsd-sem-frontend: #5fb7c4;
+  --lsd-sem-backend: #6fb89a;
+  --lsd-sem-database: #9d97cf;
+  --lsd-sem-security: #d68aa0;
+  --lsd-sem-cloud: #d9b871;
+  --lsd-sem-message: #d99a6c;
+  --lsd-sem-external: #8493a6;
+
+  /* 语义色 — 淡填充（≈0.14 透明） */
+  --lsd-sem-frontend-fill: rgba(95, 183, 196, 0.14);
+  --lsd-sem-backend-fill: rgba(111, 184, 154, 0.14);
+  --lsd-sem-database-fill: rgba(157, 151, 207, 0.14);
+  --lsd-sem-security-fill: rgba(214, 138, 160, 0.14);
+  --lsd-sem-cloud-fill: rgba(217, 184, 113, 0.14);
+  --lsd-sem-message-fill: rgba(217, 154, 108, 0.14);
+  --lsd-sem-external-fill: rgba(132, 147, 166, 0.14);
+
+  /* 兼容旧变量名（过渡期） */
+  --lsd-primary: #5fb7c4;
+  --lsd-secondary: #6fb89a;
+  --lsd-background: #0b1220;
+  --lsd-surface: #131c2e;
+  --lsd-text-old: #e6edf3;
+  --lsd-text-muted-old: #8493a6;
+  --lsd-border-old: #1e2a40;
+  --lsd-accent: #5fb7c4;
+}
+
+/* ============================================
+   浅色主题
+   ============================================ */
+[data-theme='light'] {
+  /* 基础 */
+  --lsd-bg: #f2f4f7;
+  --lsd-panel: rgba(255, 255, 255, 0.72);
+  --lsd-panel-solid: #ffffff;
+  --lsd-text: #1f2733;
+  --lsd-text-muted: #5c6b7e;
+  --lsd-border: #d8dee6;
+  --lsd-border-strong: #aeb9c6;
+
+  /* 语义色 — 描边（浅色加深，换深度不换色相） */
+  --lsd-sem-frontend: #3e8c97;
+  --lsd-sem-backend: #4e8e74;
+  --lsd-sem-database: #6e68a8;
+  --lsd-sem-security: #b05e76;
+  --lsd-sem-cloud: #b08a3e;
+  --lsd-sem-message: #b06e45;
+  --lsd-sem-external: #5c6b7e;
+
+  /* 语义色 — 淡填充 */
+  --lsd-sem-frontend-fill: rgba(62, 140, 151, 0.1);
+  --lsd-sem-backend-fill: rgba(78, 142, 116, 0.1);
+  --lsd-sem-database-fill: rgba(110, 104, 168, 0.1);
+  --lsd-sem-security-fill: rgba(176, 94, 118, 0.1);
+  --lsd-sem-cloud-fill: rgba(176, 138, 62, 0.1);
+  --lsd-sem-message-fill: rgba(176, 110, 69, 0.1);
+  --lsd-sem-external-fill: rgba(92, 107, 126, 0.1);
+
+  /* 兼容旧变量名（过渡期） */
+  --lsd-primary: #3e8c97;
+  --lsd-secondary: #4e8e74;
+  --lsd-background: #f2f4f7;
+  --lsd-surface: #ffffff;
+  --lsd-text-old: #1f2733;
+  --lsd-text-muted-old: #5c6b7e;
+  --lsd-border-old: #d8dee6;
+  --lsd-accent: #3e8c97;
+}
+
+/* ============================================
+   基础样式
+   ============================================ */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: var(--lsd-font-sans);
+  background: var(--lsd-bg);
+  color: var(--lsd-text);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 滚动条样式 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--lsd-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--lsd-border-strong);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--lsd-text-muted);
+}
+
+/* 按钮基础样式 */
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--lsd-accent);
+  outline-offset: 2px;
+}
+
+/* 输入框基础样式 */
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* ============================================
+   打印样式 — 导出 PDF（参考观澜阁方案）
+   ============================================ */
+
+@media print {
+  /* 强制白色背景，保留颜色 */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* 隐藏所有 UI 元素 */
+  header,
+  .lsd-header,
+  .lsd-menu-bar,
+  .lsd-toolbar,
+  .lsd-panel-left,
+  .lsd-panel-right,
+  .lsd-minimap,
+  .lsd-ruler,
+  .lsd-search-panel,
+  .lsd-conflict-modal,
+  .lsd-template-modal,
+  .lsd-import-modal,
+  .lsd-validation-panel,
+  .lsd-reference-lines,
+  nav,
+  footer,
+  button,
+  [role="toolbar"],
+  .no-print {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  /* 编辑器主体区域 — 仅显示画布 */
+  main,
+  .lsd-editor-main,
+  .lsd-canvas-container {
+    position: static !important;
+    overflow: visible !important;
+    width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
+    page-break-inside: avoid;
+  }
+
+  /* 画布容器适配打印 */
+  .lsd-canvas-wrapper,
+  .zrender-container,
+  canvas {
+    background: #ffffff !important;
+    page-break-inside: avoid;
+    max-width: 100% !important;
+  }
+
+  /* 节点/边避免分页断裂 */
+  [data-node-id],
+  .lsd-node,
+  [data-edge-id],
+  .lsd-edge {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* 分页控制 */
+  .lsd-page-break-after {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .lsd-page-break-before {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  /* 页面设置 */
+  @page {
+    margin: 10mm;
+    size: A4 landscape;
+  }
+}

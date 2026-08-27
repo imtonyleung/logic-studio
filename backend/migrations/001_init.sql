@@ -1,0 +1,35 @@
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TABLE IF NOT EXISTS "User" (
+  id        VARCHAR(255) PRIMARY KEY,
+  email     VARCHAR(255) UNIQUE NOT NULL,
+  username  VARCHAR(255) UNIQUE NOT NULL,
+  password  VARCHAR(255) NOT NULL,
+  createdat TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+  updatedat TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS "Document" (
+  id          VARCHAR(255) PRIMARY KEY,
+  title       VARCHAR(255) NOT NULL,
+  description TEXT,
+  type        VARCHAR(50) NOT NULL DEFAULT 'flowchart',
+  status      VARCHAR(50) NOT NULL DEFAULT 'draft',
+  graphdata   JSONB NOT NULL DEFAULT '{}',
+  createdby   VARCHAR(255) NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
+  createdat   TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+  updatedat   TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS "Member" (
+  id        VARCHAR(255) PRIMARY KEY,
+  role      VARCHAR(50) NOT NULL DEFAULT 'viewer',
+  userid    VARCHAR(255) NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
+  docid     VARCHAR(255) NOT NULL REFERENCES "Document"(id) ON DELETE CASCADE,
+  addedat   TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+  UNIQUE (userid, docid)
+);
+
+CREATE INDEX IF NOT EXISTS "idx_document_createdby" ON "Document"(createdby);
+CREATE INDEX IF NOT EXISTS "idx_member_user" ON "Member"(userid);
+CREATE INDEX IF NOT EXISTS "idx_member_doc" ON "Member"(docid);

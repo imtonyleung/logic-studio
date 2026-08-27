@@ -1,0 +1,925 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "cdaf1e74",
+    "name": "保单录入流程（现有系统）",
+    "createdAt": "2026-08-26T00:00:00.000Z",
+    "updatedAt": "2026-08-26T00:00:00.000Z",
+    "author": "Visio 导入",
+    "tags": [
+      "示例",
+      "Visio 导入"
+    ],
+    "icon": "📊"
+  },
+  "pages": [
+    {
+      "id": "page1",
+      "name": "保单录入流程（现有系统）",
+      "nodes": [
+        {
+          "id": "n_lane_165",
+          "type": "rect",
+          "x": 0.0,
+          "y": 59.1,
+          "width": 1522.8,
+          "height": 55.11811069446189,
+          "label": "录入人员",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "165",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_167",
+          "type": "rect",
+          "x": 0.0,
+          "y": 248.4,
+          "width": 1522.8,
+          "height": 55.11811069446189,
+          "label": "审核人员",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "167",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_190",
+          "type": "rect",
+          "x": 0.0,
+          "y": 331.6,
+          "width": 1522.8,
+          "height": 55.11811069446189,
+          "label": "录入人员",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "190",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_189",
+          "type": "rect",
+          "x": 0.0,
+          "y": 425.5,
+          "width": 1522.8,
+          "height": 55.11811069446189,
+          "label": "审核人员",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "189",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_133",
+          "type": "roundRect",
+          "x": 101.7,
+          "y": -24.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "收到保单",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "133",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_134",
+          "type": "decision",
+          "x": 101.7,
+          "y": 62.6,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "保单所属的保司和险种是否已存在",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "134",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_135",
+          "type": "process",
+          "x": 227.7,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "录入保单信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "135",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_136",
+          "type": "predefinedProcess",
+          "x": 101.7,
+          "y": 173.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "保司协议险种信息录入流程",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "136",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_142",
+          "type": "process",
+          "x": 377.3,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "客户信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "142",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_143",
+          "type": "process",
+          "x": 526.9,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "险种信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "143",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_144",
+          "type": "decision",
+          "x": 652.9,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "是否已录入手续费和佣金",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "144",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_148",
+          "type": "process",
+          "x": 778.9,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "选择对应的手续费率，带出V值率",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "148",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_152",
+          "type": "predefinedProcess",
+          "x": 659.5,
+          "y": 158.7,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "险种费率与佣金设置流程",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "152",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_153",
+          "type": "process",
+          "x": 904.9,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "“新增”上述险种险种信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "153",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_155",
+          "type": "process",
+          "x": 1030.9,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "上传影像信息（保单影像、客户告知书）",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "155",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_159",
+          "type": "process",
+          "x": 1149.0,
+          "y": 64.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "录入完毕",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "159",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_161",
+          "type": "process",
+          "x": 1156.9,
+          "y": 232.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "保单审核",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "161",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_163",
+          "type": "roundRect",
+          "x": 1282.8,
+          "y": 232.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "保单录入完成",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "163",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_173",
+          "type": "roundRect",
+          "x": 113.5,
+          "y": 335.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "收到批单",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "173",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_174",
+          "type": "process",
+          "x": 239.5,
+          "y": 335.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "按所属保单号搜索对应保单",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "174",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_176",
+          "type": "process",
+          "x": 365.5,
+          "y": 335.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "录入保单信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "176",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_179",
+          "type": "process",
+          "x": 491.5,
+          "y": 335.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "录入险种信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "179",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_183",
+          "type": "process",
+          "x": 617.5,
+          "y": 335.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "录入完毕",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "183",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_185",
+          "type": "process",
+          "x": 617.5,
+          "y": 429.7,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "批单审核",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "185",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_187",
+          "type": "roundRect",
+          "x": 743.5,
+          "y": 429.7,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "审核完毕",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "187",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_note_137",
+          "type": "data",
+          "x": 236.2,
+          "y": 134.2,
+          "width": 110.2,
+          "height": 31.5,
+          "label": "出单机构、保单号、出单日期、生效日期、保障日期、顾问、业务性质、业务类型、标的、是否可续",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "137",
+            "kind": "note"
+          }
+        },
+        {
+          "id": "n_note_140",
+          "type": "data",
+          "x": 367.4,
+          "y": 146.7,
+          "width": 111.1,
+          "height": 13.3,
+          "label": "投/被保人名称、证件类型、号码\n选填：邮编、地址、电话、联系人电话",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "140",
+            "kind": "note"
+          }
+        },
+        {
+          "id": "n_note_146",
+          "type": "data",
+          "x": 535.4,
+          "y": 126.3,
+          "width": 67.7,
+          "height": 26.8,
+          "label": "险种编码、保险金额",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "146",
+            "kind": "note"
+          }
+        },
+        {
+          "id": "n_note_178",
+          "type": "data",
+          "x": 370.1,
+          "y": 394.0,
+          "width": 75.6,
+          "height": 23.6,
+          "label": "批单号、保全类型、保全日期、生效日期",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "178",
+            "kind": "note"
+          }
+        },
+        {
+          "id": "n_note_182",
+          "type": "data",
+          "x": 475.9,
+          "y": 401.9,
+          "width": 111.1,
+          "height": 13.3,
+          "label": "险种编码、保全加减保费",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "182",
+            "kind": "note"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_145",
+          "from": "n_143",
+          "to": "n_144",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_149",
+          "from": "n_144",
+          "to": "n_148",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_154",
+          "from": "n_148",
+          "to": "n_153",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_156",
+          "from": "n_153",
+          "to": "n_155",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_158",
+          "from": "n_155",
+          "to": "n_159",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_162",
+          "from": "n_159",
+          "to": "n_161",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_164",
+          "from": "n_161",
+          "to": "n_163",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_168",
+          "from": "n_133",
+          "to": "n_134",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_169",
+          "from": "n_134",
+          "to": "n_135",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_170",
+          "from": "n_134",
+          "to": "n_136",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_171",
+          "from": "n_135",
+          "to": "n_142",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_172",
+          "from": "n_142",
+          "to": "n_143",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_175",
+          "from": "n_173",
+          "to": "n_174",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_177",
+          "from": "n_174",
+          "to": "n_176",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_180",
+          "from": "n_176",
+          "to": "n_179",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_184",
+          "from": "n_179",
+          "to": "n_183",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_186",
+          "from": "n_183",
+          "to": "n_185",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_188",
+          "from": "n_185",
+          "to": "n_187",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_191",
+          "from": "n_144",
+          "to": "n_152",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        }
+      ],
+      "groups": [
+        {
+          "id": "g_lane_165",
+          "name": "录入人员",
+          "nodes": [
+            "n_133",
+            "n_134",
+            "n_135",
+            "n_142",
+            "n_143",
+            "n_144",
+            "n_148",
+            "n_153",
+            "n_155",
+            "n_159"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_167",
+          "name": "审核人员",
+          "nodes": [
+            "n_136",
+            "n_152",
+            "n_161",
+            "n_163"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_190",
+          "name": "录入人员",
+          "nodes": [
+            "n_173",
+            "n_174",
+            "n_176",
+            "n_179",
+            "n_183"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_189",
+          "name": "审核人员",
+          "nodes": [
+            "n_185",
+            "n_187"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        }
+      ],
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 0.75
+      }
+    }
+  ],
+  "settings": {
+    "theme": "light",
+    "snapToGrid": true
+  }
+}

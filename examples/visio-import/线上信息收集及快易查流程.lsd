@@ -1,0 +1,691 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "37532dc0",
+    "name": "线上信息收集及快易查流程",
+    "createdAt": "2026-08-26T00:00:00.000Z",
+    "updatedAt": "2026-08-26T00:00:00.000Z",
+    "author": "Visio 导入",
+    "tags": [
+      "示例",
+      "Visio 导入"
+    ],
+    "icon": "📊"
+  },
+  "pages": [
+    {
+      "id": "page1",
+      "name": "线上信息收集及快易查流程",
+      "nodes": [
+        {
+          "id": "n_lane_2",
+          "type": "rect",
+          "x": 0.0,
+          "y": 83.3,
+          "width": 1365.4,
+          "height": 18,
+          "label": "客户",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "2",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_4",
+          "type": "rect",
+          "x": 0.0,
+          "y": 213.4,
+          "width": 1365.4,
+          "height": 18,
+          "label": "代理人",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "4",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_45",
+          "type": "rect",
+          "x": 0.0,
+          "y": 357.5,
+          "width": 1365.4,
+          "height": 18,
+          "label": "系统",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "45",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_13",
+          "type": "process",
+          "x": 117.5,
+          "y": 196.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "收集基础信息\n（见基础信息表）",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "13",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_31",
+          "type": "process",
+          "x": 369.4,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "填写信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "31",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_52",
+          "type": "decision",
+          "x": 243.5,
+          "y": 196.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "是否小微\n（人数/营收）",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "52",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_56",
+          "type": "process",
+          "x": 369.4,
+          "y": 196.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "继续收集基本信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "56",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_58",
+          "type": "rect",
+          "x": 330.7,
+          "y": 204.4,
+          "width": 31.5,
+          "height": 9.4,
+          "label": "是",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "58",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_68",
+          "type": "predefinedProcess",
+          "x": 243.5,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "线下流程",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "68",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_70",
+          "type": "process",
+          "x": 495.4,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "KYC",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "70",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_71",
+          "type": "process",
+          "x": 621.4,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "风控",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "71",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_73",
+          "type": "decision",
+          "x": 747.4,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "绿灯",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "73",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_77",
+          "type": "process",
+          "x": 873.4,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "快易查",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "77",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_79",
+          "type": "process",
+          "x": 999.4,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "简版报告/\n方案推荐",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "79",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_85",
+          "type": "process",
+          "x": 747.4,
+          "y": 196.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "风险太高",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "85",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_89",
+          "type": "roundRect",
+          "x": 747.4,
+          "y": 66.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "告知客户/结束",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "89",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_91",
+          "type": "roundRect",
+          "x": 117.5,
+          "y": 66.0,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "产生需求",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "91",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_111",
+          "type": "predefinedProcess",
+          "x": 1125.4,
+          "y": 340.2,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "线上授权",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "111",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_note_105",
+          "type": "data",
+          "x": 198.4,
+          "y": -6.7,
+          "width": 132.3,
+          "height": 14.2,
+          "label": "客户信息收集",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "105",
+            "kind": "note"
+          }
+        },
+        {
+          "id": "n_note_107",
+          "type": "data",
+          "x": 503.9,
+          "y": -6.7,
+          "width": 69.3,
+          "height": 14.2,
+          "label": "KYC",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "107",
+            "kind": "note"
+          }
+        },
+        {
+          "id": "n_note_108",
+          "type": "data",
+          "x": 637.9,
+          "y": -6.7,
+          "width": 111.1,
+          "height": 13.3,
+          "label": "风控审批",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "108",
+            "kind": "note"
+          }
+        },
+        {
+          "id": "n_note_109",
+          "type": "data",
+          "x": 913.4,
+          "y": -6.7,
+          "width": 111.1,
+          "height": 13.3,
+          "label": "快易查",
+          "style": {
+            "fillColor": "#fff7ed",
+            "strokeColor": "#f59e0b",
+            "strokeWidth": 1,
+            "fontSize": 11,
+            "textWrap": true,
+            "strokeDashArray": "4,3"
+          },
+          "data": {
+            "visioId": "109",
+            "kind": "note"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_46",
+          "from": "n_56",
+          "to": "n_31",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_53",
+          "from": "n_13",
+          "to": "n_52",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_57",
+          "from": "n_52",
+          "to": "n_56",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_69",
+          "from": "n_52",
+          "to": "n_68",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          },
+          "label": "否"
+        },
+        {
+          "id": "e_72",
+          "from": "n_70",
+          "to": "n_71",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_74",
+          "from": "n_71",
+          "to": "n_73",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_78",
+          "from": "n_73",
+          "to": "n_77",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          },
+          "label": "是"
+        },
+        {
+          "id": "e_80",
+          "from": "n_77",
+          "to": "n_79",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_86",
+          "from": "n_73",
+          "to": "n_85",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_90",
+          "from": "n_85",
+          "to": "n_89",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_92",
+          "from": "n_91",
+          "to": "n_13",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_93",
+          "from": "n_31",
+          "to": "n_70",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_104",
+          "from": "n_58",
+          "to": "n_56",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_112",
+          "from": "n_79",
+          "to": "n_111",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        }
+      ],
+      "groups": [
+        {
+          "id": "g_lane_2",
+          "name": "客户",
+          "nodes": [
+            "n_89",
+            "n_91"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_4",
+          "name": "代理人",
+          "nodes": [
+            "n_13",
+            "n_52",
+            "n_56",
+            "n_58",
+            "n_85"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_45",
+          "name": "系统",
+          "nodes": [
+            "n_31",
+            "n_68",
+            "n_70",
+            "n_71",
+            "n_73",
+            "n_77",
+            "n_79",
+            "n_111"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        }
+      ],
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 0.75
+      }
+    }
+  ],
+  "settings": {
+    "theme": "light",
+    "snapToGrid": true
+  }
+}

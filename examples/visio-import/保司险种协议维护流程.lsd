@@ -1,0 +1,735 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "bdb6ca85",
+    "name": "保司险种协议维护流程",
+    "createdAt": "2026-08-26T00:00:00.000Z",
+    "updatedAt": "2026-08-26T00:00:00.000Z",
+    "author": "Visio 导入",
+    "tags": [
+      "示例",
+      "Visio 导入"
+    ],
+    "icon": "📊"
+  },
+  "pages": [
+    {
+      "id": "page1",
+      "name": "保司险种协议维护流程",
+      "nodes": [
+        {
+          "id": "n_lane_37",
+          "type": "rect",
+          "x": 0.0,
+          "y": -15.7,
+          "width": 1416.5,
+          "height": 31.496064042007106,
+          "label": "分公司",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "37",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_39",
+          "type": "rect",
+          "x": 0.0,
+          "y": 113.4,
+          "width": 1416.5,
+          "height": 31.496064042007248,
+          "label": "总公司运营业务部",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "39",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_lane_38",
+          "type": "rect",
+          "x": 0.0,
+          "y": 466.1,
+          "width": 1416.5,
+          "height": 31.496064042007248,
+          "label": "总公司相关部门",
+          "style": {
+            "fillColor": "#eef2f7",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1,
+            "fontSize": 12,
+            "fontWeight": "600",
+            "textAlign": "left",
+            "fillOpacity": 0.9
+          },
+          "data": {
+            "visioId": "38",
+            "kind": "lane"
+          }
+        },
+        {
+          "id": "n_1",
+          "type": "process",
+          "x": 235.6,
+          "y": 105.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "收到合作协议",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "1",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_2",
+          "type": "decision",
+          "x": 511.2,
+          "y": 103.6,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "是否新签协议",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "2",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_3",
+          "type": "process",
+          "x": 647.4,
+          "y": 105.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "新增录入保司信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "3",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_4",
+          "type": "process",
+          "x": 769.4,
+          "y": 105.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "录入险种信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "4",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_5",
+          "type": "process",
+          "x": 125.4,
+          "y": -22.4,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "分公司签署协议并上报",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "5",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_6",
+          "type": "process",
+          "x": 119.8,
+          "y": 457.9,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "总部签署协议并提交",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "6",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_13",
+          "type": "process",
+          "x": 545.5,
+          "y": 361.0,
+          "width": 63.0,
+          "height": 37.8,
+          "label": "续签",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "13",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_20",
+          "type": "decision",
+          "x": 529.1,
+          "y": 276.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "是否断签",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "20",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_22",
+          "type": "process",
+          "x": 891.5,
+          "y": 168.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "录入协议信息",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "22",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_23",
+          "type": "process",
+          "x": 1013.5,
+          "y": 168.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "添加协议下险种",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "23",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_25",
+          "type": "process",
+          "x": 1135.6,
+          "y": 168.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "上传协议文本",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "25",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_28",
+          "type": "process",
+          "x": 1176.5,
+          "y": 105.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "完成",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "28",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_32",
+          "type": "process",
+          "x": 657.6,
+          "y": 353.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "延长协议失效时间",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "32",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_33",
+          "type": "process",
+          "x": 786.8,
+          "y": 353.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "核对险种",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "33",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_40",
+          "type": "decision",
+          "x": 361.6,
+          "y": 105.8,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "协议是否有效、信息完善",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "40",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_46",
+          "type": "process",
+          "x": 227.7,
+          "y": 348.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "收到合作协议",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "46",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_49",
+          "type": "decision",
+          "x": 353.7,
+          "y": 348.1,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "协议是否有效、信息完善",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "49",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_54",
+          "type": "process",
+          "x": 361.6,
+          "y": -22.4,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "完善信息并提交",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "54",
+            "source": "visio"
+          }
+        },
+        {
+          "id": "n_57",
+          "type": "process",
+          "x": 353.7,
+          "y": 457.9,
+          "width": 80.0,
+          "height": 48.0,
+          "label": "完善信息并提交",
+          "style": {
+            "fillColor": "#ffffff",
+            "strokeColor": "#2563eb",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textWrap": true,
+            "textAlign": "center"
+          },
+          "data": {
+            "visioId": "57",
+            "source": "visio"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_7",
+          "from": "n_5",
+          "to": "n_1",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_8",
+          "from": "n_1",
+          "to": "n_40",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_9",
+          "from": "n_6",
+          "to": "n_46",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_10",
+          "from": "n_2",
+          "to": "n_3",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_11",
+          "from": "n_3",
+          "to": "n_4",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_12",
+          "from": "n_2",
+          "to": "n_20",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          },
+          "label": "否"
+        },
+        {
+          "id": "e_21",
+          "from": "n_20",
+          "to": "n_13",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_24",
+          "from": "n_22",
+          "to": "n_23",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_26",
+          "from": "n_23",
+          "to": "n_25",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_29",
+          "from": "n_4",
+          "to": "n_22",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_30",
+          "from": "n_20",
+          "to": "n_22",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_34",
+          "from": "n_32",
+          "to": "n_33",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_35",
+          "from": "n_33",
+          "to": "n_25",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_41",
+          "from": "n_40",
+          "to": "n_2",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_47",
+          "from": "n_46",
+          "to": "n_49",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_52",
+          "from": "n_49",
+          "to": "n_2",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          },
+          "label": "是"
+        },
+        {
+          "id": "e_56",
+          "from": "n_49",
+          "to": "n_57",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e_58",
+          "from": "n_57",
+          "to": "n_46",
+          "style": {
+            "strokeColor": "#64748b",
+            "strokeWidth": 1.5,
+            "arrowhead": "classic"
+          }
+        }
+      ],
+      "groups": [
+        {
+          "id": "g_lane_37",
+          "name": "分公司",
+          "nodes": [
+            "n_5",
+            "n_54"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_39",
+          "name": "总公司运营业务部",
+          "nodes": [
+            "n_1",
+            "n_2",
+            "n_3",
+            "n_4",
+            "n_20",
+            "n_22",
+            "n_23",
+            "n_25",
+            "n_28",
+            "n_40"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        },
+        {
+          "id": "g_lane_38",
+          "name": "总公司相关部门",
+          "nodes": [
+            "n_6",
+            "n_13",
+            "n_32",
+            "n_33",
+            "n_46",
+            "n_49",
+            "n_57"
+          ],
+          "style": {
+            "fillColor": "rgba(37, 99, 235, 0.04)",
+            "strokeColor": "#cbd5e1",
+            "strokeWidth": 1
+          }
+        }
+      ],
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 0.75
+      }
+    }
+  ],
+  "settings": {
+    "theme": "light",
+    "snapToGrid": true
+  }
+}

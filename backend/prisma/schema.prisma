@@ -1,0 +1,70 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  username  String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  documents Document[]
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  type        DocumentType @default(flowchart)
+  status      DocumentStatus @default(draft)
+  graphData   Json     @default("{}")
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  creator User @relation(fields: [createdBy], references: [id])
+  members Member[]
+}
+
+model Member {
+  id        String   @id @default(cuid())
+  role      MemberRole @default(viewer)
+  userId    String
+  docId     String
+  addedAt   DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, docId])
+}
+
+enum DocumentType {
+  flowchart
+  structure
+  sequence
+  stateMachine
+  freeform
+}
+
+enum DocumentStatus {
+  draft
+  published
+  archived
+}
+
+enum MemberRole {
+  owner
+  editor
+  viewer
+}
