@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import FlowchartEditor from './FlowchartEditor';
-import { ReadOnlyOverlay, ConflictModal } from './components/ConflictModal';
+import { useLockManager, LockBanner } from './components/LockManager';
+import { ConflictModal } from './components/ConflictModal';
+import { VersionHistoryPanel } from './components/VersionHistoryPanel';
+import { useRealtimeLock } from './utils/useRealtimeLock';
 
 type Doc = {
   id: string;
@@ -34,21 +37,85 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
   const [doc, setDoc] = useState<Doc | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [isReadOnly, setIsReadOnly] = useState(false);
-  const [lockInfo, setLockInfo] = useState<any>(null);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [showConflict, setShowConflict] = useState(false);
-  const [serverVersion, setServerVersion] = useState<number>(0);
+  const [conflictInfo, setConflictInfo] = useState<{ serverVersion?: number; localVersion?: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 排他锁完整生命周期（refreshSignal：WS 实时事件触发重新检查）
+  const [lockRefreshTick, setLockRefreshTick] = useState(0);
+  const { isReadOnly, lockInfo, lockError, hasLock } = useLockManager(documentId, userId, username, lockRefreshTick);
+
+  // 冲突弹窗：当获取锁失败且存在冲突时显示
+  useEffect(() => {
+    if (lockError && lockError.includes('CONFLICT')) {
+      setConflictInfo({
+        serverVersion: lockInfo?.version || 0,
+        localVersion: doc?.updatedAt ? 1 : 0, // 简化处理，使用 updatedAt 作为版本号
+      });
+      setShowConflict(true);
+    }
+  }, [lockError, lockInfo, doc]);
+
+  // 实时锁推送（M6.3.1：WebSocket 实时广播，连接失败自动降级为轮询）
+  const auth = api.auth.me();
+  const token = auth?.token ?? '';
+  useRealtimeLock({
+    documentId,
+    token,
+    onLockChanged: () => {
+      // 任何锁状态变更（acquired/released/expired）→ 立即触发 LockManager 重新检查
+      setLockRefreshTick((t) => t + 1);
+    },
+  });
+
+  // 回滚完成：重新加载文档内容（graphData 变为回滚后版本）
+  const handleRollbackComplete = async () => {
+    await loadDoc();
+    setShowVersionHistory(false);
+    setSaveMsg('已回滚');
+    setTimeout(() => setSaveMsg((m) => (m === '已回滚' ? null : m)), 2000);
+  };
+
+  // 冲突处理：合并 / 覆盖 / 取消
+  const handleConflictMerge = async () => {
+    setShowConflict(false);
+    // 重新加载文档（获取服务器最新版本）
+    await loadDoc();
+    setSaveMsg('已合并服务器版本');
+    setTimeout(() => setSaveMsg(null), 2000);
+  };
+
+  const handleConflictOverride = async () => {
+    setShowConflict(false);
+    // 强制覆盖：尝试重新获取锁并保存当前本地版本
+    try {
+      setBusy(true);
+      await api.lock.forceClear(documentId);
+      await api.documents.update(documentId, { graphData: doc?.graphData });
+      await loadDoc();
+      setSaveMsg('已覆盖服务器版本');
+      setTimeout(() => setSaveMsg(null), 2000);
+    } catch (e) {
+      console.error('Override failed', e);
+      setSaveMsg('覆盖失败，请重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConflictCancel = () => {
+    setShowConflict(false);
+  };
 
   const loadDoc = async () => {
     try {
       const data = await api.documents.get(documentId);
       setDoc(data);
-      setServerVersion(data.updatedAt ? new Date(data.updatedAt).getTime() : 0);
     } catch (e) {
       console.error('Failed to load document', e);
-      setSaveError('无法加载文档');
+      setSaveMsg('无法加载文档');
     }
   };
 
@@ -56,33 +123,10 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
     loadDoc();
   }, [documentId]);
 
-  // 监听锁状态
-  useEffect(() => {
-    const checkLock = async () => {
-      try {
-        const status = await api.lock.getStatus(documentId);
-        if (status?.locked && status?.userId !== userId) {
-          setIsReadOnly(true);
-          setLockInfo(status);
-        } else {
-          setIsReadOnly(false);
-          setLockInfo(null);
-        }
-      } catch {
-        setIsReadOnly(false);
-        setLockInfo(null);
-      }
-    };
-    
-    checkLock();
-    const interval = setInterval(checkLock, 10000); // 每 10 秒检查一次
-    return () => clearInterval(interval);
-  }, [documentId, userId]);
-
   const handleSave = async () => {
     if (!doc) return;
     setSaving(true);
-    setSaveError(null);
+    setSaveMsg(null);
     try {
       await api.documents.update(documentId, {
         title: doc.title,
@@ -90,10 +134,11 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
         graphData: doc.graphData,
       });
       setDoc((d) => (d ? { ...d, updatedAt: new Date().toISOString() } : d));
-      setServerVersion(new Date().getTime());
+      setSaveMsg('已保存');
+      setTimeout(() => setSaveMsg((m) => (m === '已保存' ? null : m)), 2000);
     } catch (e) {
       console.error('Save failed', e);
-      setSaveError('保存失败，请重试');
+      setSaveMsg('保存失败，请重试');
     } finally {
       setSaving(false);
     }
@@ -104,15 +149,14 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
     setDoc({ ...doc, graphData: graph });
     clearTimeout(saveTimerRef.current!);
     setBusy(true);
-    setSaveError(null);
+    setSaveMsg(null);
     saveTimerRef.current = setTimeout(async () => {
       try {
         await api.documents.update(documentId, { graphData: graph });
         setDoc((d) => (d ? { ...d, updatedAt: new Date().toISOString() } : d));
-        setServerVersion(new Date().getTime());
       } catch (e) {
         console.error('Auto-save failed', e);
-        setSaveError('自动保存失败');
+        setSaveMsg('自动保存失败');
       } finally {
         setBusy(false);
       }
@@ -130,21 +174,17 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
     URL.revokeObjectURL(url);
   };
 
-  const handleConflictMerge = async () => {
-    // 合并策略：使用服务器版本
-    setShowConflict(false);
-    await loadDoc();
-  };
-
-  const handleConflictOverride = async () => {
-    // 覆盖策略：使用本地版本
-    setShowConflict(false);
-    await handleSave();
-  };
-
-  const handleConflictCancel = () => {
-    setShowConflict(false);
-  };
+  // beforeunload 保护：防止自动保存未完成时关闭页面
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (busy || saving) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [busy, saving]);
 
   if (!doc) {
     return (
@@ -157,10 +197,10 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
   return (
     <div style={{ ...styles.wrapper, flexDirection: 'column' as const } as React.CSSProperties}>
       {/* 锁状态提示条 */}
-      <ReadOnlyOverlay
+      <LockBanner
         isReadOnly={isReadOnly}
         lockedBy={lockInfo?.username || lockInfo?.lockedBy}
-        ttlSeconds={lockInfo?.ttl}
+        ttlSeconds={lockInfo?.ttlSeconds}
       />
 
       <header style={{ ...styles.header, flexDirection: 'row' as const } as React.CSSProperties}>
@@ -170,6 +210,9 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
           {isReadOnly && <span style={styles.readOnlyBadge}>只读</span>}
         </div>
         <div style={{ ...styles.right, flexDirection: 'row' as const } as React.CSSProperties}>
+          <button style={styles.exportBtn} onClick={() => setShowVersionHistory(true)} disabled={isReadOnly} title="版本历史 / 回滚 / 对比 / 审计（M6.2）">
+            历史
+          </button>
           <button
             style={{
               ...styles.saveBtn,
@@ -187,16 +230,20 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
         </div>
       </header>
 
-      {saveError && <div style={styles.errorBar}>{saveError}</div>}
+      {saveMsg && saveMsg.includes('失败') && <div style={styles.errorBar}>{saveMsg}</div>}
 
       <main className="lsd-editor-main" style={{ ...styles.main, flexDirection: 'row' as const } as React.CSSProperties}>
         {doc.graphData ? (
-          <FlowchartEditor
-            key={documentId}
-            graph={doc.graphData}
-            onChange={handleGraphChange}
-            readOnly={isReadOnly}
-          />
+        <FlowchartEditor
+          key={documentId}
+          graph={doc.graphData}
+          onChange={handleGraphChange}
+          readOnly={isReadOnly}
+          lockInfo={lockInfo}
+          onSave={handleSave}
+          saving={saving}
+          saveMsg={saveMsg}
+        />
         ) : (
           <div style={{ ...styles.placeholder, flexDirection: 'column' as const } as React.CSSProperties}>
             <div style={styles.placeholderIcon}>⬡</div>
@@ -206,15 +253,26 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
         )}
       </main>
 
-      {/* 冲突处理弹窗 */}
-      <ConflictModal
-        isOpen={showConflict}
-        serverVersion={serverVersion}
-        localVersion={new Date(doc.updatedAt).getTime()}
-        onMerge={handleConflictMerge}
-        onOverride={handleConflictOverride}
-        onCancel={handleConflictCancel}
-      />
+      {/* 版本历史面板（M6.2：列表/回滚/命名标签/Delta 对比/审计） */}
+      {showVersionHistory && (
+        <VersionHistoryPanel
+          documentId={documentId}
+          onRollback={handleRollbackComplete}
+          onClose={() => setShowVersionHistory(false)}
+        />
+      )}
+
+      {/* 冲突弹窗（M6.2：合并/覆盖/取消） */}
+      {showConflict && conflictInfo && (
+        <ConflictModal
+          isOpen={showConflict}
+          serverVersion={conflictInfo.serverVersion}
+          localVersion={conflictInfo.localVersion}
+          onMerge={handleConflictMerge}
+          onOverride={handleConflictOverride}
+          onCancel={handleConflictCancel}
+        />
+      )}
     </div>
   );
 }

@@ -162,4 +162,77 @@ describe('history · 命令历史', () => {
 
     expect(versions).toEqual([1, 2, 3]);
   });
+
+  /* ── 2.4.1 多页面：每页独立撤销栈 ─────────────────────── */
+
+  it('注册多页并切换，各页独立历史', () => {
+    const p1 = makePage();
+    const h = new CommandHistory(p1);
+    const p2: Page = { id: 'page2', name: '子页', nodes: [], edges: [] };
+    h.registerPage(p2);
+
+    expect(h.pageIds).toEqual(['page1', 'page2']);
+    expect(h.hasPage('page2')).toBe(true);
+    expect(h.getPage('page2')).toBe(p2);
+
+    // 页 1 加节点
+    h.execute(new AddNodeCommand(node('n1')));
+    expect(p1.nodes).toHaveLength(1);
+    expect(h.snapshot().length).toBe(1);
+
+    // 切到页 2：空历史，操作互不影响
+    expect(h.switchPage('page2')).toBe(true);
+    expect(h.currentPage).toBe(p2);
+    expect(h.canUndo).toBe(false);
+
+    h.execute(new AddNodeCommand(node('n2')));
+    expect(p2.nodes).toHaveLength(1);
+    expect(p1.nodes).toHaveLength(1);
+    expect(h.snapshot().length).toBe(1);
+
+    // 切回页 1：撤销只作用于页 1
+    h.switchPage('page1');
+    h.undo();
+    expect(p1.nodes).toHaveLength(0);
+    expect(p2.nodes).toHaveLength(1);
+
+    // 页 2 撤销
+    h.switchPage('page2');
+    h.undo();
+    expect(p2.nodes).toHaveLength(0);
+  });
+
+  it('switchPage 切换不存在的页返回 false', () => {
+    const h = new CommandHistory(makePage());
+    expect(h.switchPage('nope')).toBe(false);
+  });
+
+  it('unregisterPage 注销活动页时回退首页', () => {
+    const p1 = makePage();
+    const h = new CommandHistory(p1);
+    const p2: Page = { id: 'page2', name: '子页', nodes: [], edges: [] };
+    h.registerPage(p2);
+    h.switchPage('page2');
+    expect(h.currentPage).toBe(p2);
+
+    h.unregisterPage('page2');
+    expect(h.hasPage('page2')).toBe(false);
+    expect(h.currentPage).toBe(p1);
+    expect(h.pageIds).toEqual(['page1']);
+  });
+
+  it('unregisterPage 不注销最后一页', () => {
+    const p1 = makePage();
+    const h = new CommandHistory(p1);
+    h.unregisterPage('page1');
+    expect(h.hasPage('page1')).toBe(true);
+  });
+
+  it('getAllPages 按注册顺序返回全部页面', () => {
+    const p1 = makePage();
+    const h = new CommandHistory(p1);
+    const p2: Page = { id: 'page2', name: '子页', nodes: [], edges: [] };
+    h.registerPage(p2);
+    expect(h.getAllPages().map((p) => p.id)).toEqual(['page1', 'page2']);
+  });
 });

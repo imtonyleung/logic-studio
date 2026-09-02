@@ -9,12 +9,15 @@ import {
   UseGuards,
   Request,
   Query,
+  NotFoundException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../permission/roles.guard';
+import { Roles } from '../permission/roles.decorator';
 import { DocumentService, DocumentType } from './document.service';
 
 @Controller('documents')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class DocumentController {
   constructor(private readonly documentService: DocumentService) {}
 
@@ -41,6 +44,7 @@ export class DocumentController {
   }
 
   @Post()
+  @Roles('admin', 'editor')
   create(
     @Request() req,
     @Body()
@@ -55,11 +59,16 @@ export class DocumentController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: any) {
-    return this.documentService.update(id, body);
+  @Roles('admin', 'editor')
+  update(@Param('id') id: string, @Body() body: any, @Request() req) {
+    return this.documentService.update(id, body, {
+      userId: req.user.userId,
+      username: req.user.username,
+    });
   }
 
   @Delete(':id')
+  @Roles('admin')
   remove(@Param('id') id: string) {
     return this.documentService.remove(id);
   }
@@ -74,13 +83,46 @@ export class DocumentController {
     return this.documentService.getVersions(id, parseInt(limit, 10));
   }
 
+  /** GET /api/documents/:id/versions/:version — 单个版本完整内容（Delta 对比） */
+  @Get(':id/versions/:version')
+  async getVersionDetail(@Param('id') id: string, @Param('version') version: string) {
+    const detail = await this.documentService.getVersionDetail(id, parseInt(version, 10));
+    if (!detail) throw new NotFoundException('Version not found');
+    return detail;
+  }
+
+  /** PATCH /api/documents/:id/versions/:version/meta — 版本命名与标签（6.2.4） */
+  @Patch(':id/versions/:version/meta')
+  @Roles('admin', 'editor')
+  async setVersionMeta(
+    @Param('id') id: string,
+    @Param('version') version: string,
+    @Body() body: { label?: string | null; tags?: string[] },
+    @Request() req,
+  ) {
+    return this.documentService.setVersionMeta(id, parseInt(version, 10), body, {
+      userId: req.user.userId,
+      username: req.user.username,
+    });
+  }
+
   /** POST /api/documents/:id/rollback — 回滚到指定版本 */
   @Post(':id/rollback')
+  @Roles('admin', 'editor')
   async rollback(
     @Param('id') id: string,
     @Request() req,
     @Body() body: { version: number },
   ) {
-    return this.documentService.rollbackToVersion(id, body.version);
+    return this.documentService.rollbackToVersion(id, body.version, {
+      userId: req.user.userId,
+      username: req.user.username,
+    });
+  }
+
+  /** GET /api/documents/:id/audit — 操作审计日志（6.2.5） */
+  @Get(':id/audit')
+  async getAuditLogs(@Param('id') id: string, @Query('limit') limit = '100') {
+    return this.documentService.getAuditLogs(id, parseInt(limit, 10));
   }
 }

@@ -24,8 +24,12 @@ export {
   AlignCommand,
   FormatBrushCommand,
   DistributeCommand,
+  LayoutCommand,
   createAlignCommand,
   createFormatBrushCommand,
   createDistributeCommand,
+  createLayoutCommand,
 } from './batch-commands';
-export type { AlignCommandOptions, FormatBrushCommandOptions, DistributeCommandOptions } from './batch-commands';
+export type { AlignCommandOptions, FormatBrushCommandOptions, DistributeCommandOptions, AlignDirection, DistributeDirection, DistributeType } from './batch-commands';
+export { CreateSubflowCommand } from './subflow-commands';
+export type { CreateSubflowCommandOptions } from './subflow-commands';

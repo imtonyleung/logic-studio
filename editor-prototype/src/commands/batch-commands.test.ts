@@ -38,8 +38,8 @@ describe('AlignCommand', () => {
       { id: 'n_1', x: 200, y: 50 },
       { id: 'n_2', x: 300, y: 100 },
     ]);
-    const cmd = new AlignCommand(page, { direction: 'left' }, selectedIds);
-    expect(cmd.execute()).toBe(true);
+    const cmd = new AlignCommand({ direction: 'left' }, selectedIds);
+    expect(cmd.execute(page)).toBe(true);
     expect(page.nodes[0]!.x).toBe(100);
     expect(page.nodes[1]!.x).toBe(100);
     expect(page.nodes[2]!.x).toBe(100);
@@ -51,8 +51,8 @@ describe('AlignCommand', () => {
       { id: 'n_1', x: 200, y: 0, width: 100 },
       { id: 'n_2', x: 400, y: 0, width: 100 },
     ]);
-    const cmd = new AlignCommand(page, { direction: 'hcenter' }, selectedIds);
-    expect(cmd.execute()).toBe(true);
+    const cmd = new AlignCommand({ direction: 'hcenter' }, selectedIds);
+    expect(cmd.execute(page)).toBe(true);
     const centers = page.nodes.map((n) => n.x + n.width / 2);
     expect(centers[0]).toBeCloseTo(centers[1]);
     expect(centers[1]).toBeCloseTo(centers[2]);
@@ -64,16 +64,32 @@ describe('AlignCommand', () => {
       { id: 'n_1', x: 200, y: 50 },
       { id: 'n_2', x: 300, y: 80 },
     ]);
-    const cmd = new AlignCommand(page, { direction: 'top' }, selectedIds);
-    cmd.execute();
+    const cmd = new AlignCommand({ direction: 'top' }, selectedIds);
+    cmd.execute(page);
     // top 对齐将所有节点 y 设为最小值 0
     expect(page.nodes[0]!.y).toBe(0);
     expect(page.nodes[1]!.y).toBe(0);
     expect(page.nodes[2]!.y).toBe(0);
-    cmd.undo();
+    cmd.undo(page);
     expect(page.nodes[0]!.y).toBe(0);
     expect(page.nodes[1]!.y).toBe(50);
     expect(page.nodes[2]!.y).toBe(80);
+  });
+
+  it('redo → 再次对齐后仍可撤销', () => {
+    const page = makePage([
+      { id: 'n_0', x: 100, y: 0 },
+      { id: 'n_1', x: 200, y: 50 },
+      { id: 'n_2', x: 300, y: 100 },
+    ]);
+    const cmd = new AlignCommand({ direction: 'left' }, selectedIds);
+    cmd.execute(page);
+    cmd.undo(page);
+    expect(page.nodes[1]!.x).toBe(200);
+    cmd.execute(page); // redo 等价
+    expect(page.nodes[1]!.x).toBe(100);
+    cmd.undo(page);
+    expect(page.nodes[1]!.x).toBe(200);
   });
 });
 
@@ -84,8 +100,8 @@ describe('FormatBrushCommand', () => {
       { id: 'tgt1', style: { fillColor: '#00ff00' } },
       { id: 'tgt2', style: { fillColor: '#0000ff' } },
     ]);
-    const cmd = new FormatBrushCommand(page, { sourceNodeId: 'src', targetNodeIds: ['tgt1', 'tgt2'] }, selectedIds);
-    expect(cmd.execute()).toBe(true);
+    const cmd = new FormatBrushCommand({ sourceNodeId: 'src', targetNodeIds: ['tgt1', 'tgt2'] }, selectedIds);
+    expect(cmd.execute(page)).toBe(true);
     expect(page.nodes.find((n) => n.id === 'tgt1')?.style.fillColor).toBe('#ff0000');
     expect(page.nodes.find((n) => n.id === 'tgt2')?.style.fillColor).toBe('#ff0000');
   });
@@ -95,8 +111,8 @@ describe('FormatBrushCommand', () => {
       { id: 'src', width: 200, height: 100 },
       { id: 'tgt1', width: 120, height: 60 },
     ]);
-    const cmd = new FormatBrushCommand(page, { sourceNodeId: 'src', targetNodeIds: ['tgt1'], copySize: true }, selectedIds);
-    cmd.execute();
+    const cmd = new FormatBrushCommand({ sourceNodeId: 'src', targetNodeIds: ['tgt1'], copySize: true }, selectedIds);
+    cmd.execute(page);
     expect(page.nodes.find((n) => n.id === 'tgt1')?.width).toBe(200);
     expect(page.nodes.find((n) => n.id === 'tgt1')?.height).toBe(100);
   });
@@ -109,8 +125,8 @@ describe('DistributeCommand', () => {
       { id: 'n_1', x: 300, width: 100 },
       { id: 'n_2', x: 600, width: 100 },
     ]);
-    const cmd = new DistributeCommand(page, { direction: 'horizontal', distributeType: 'space' }, selectedIds);
-    expect(cmd.execute()).toBe(true);
+    const cmd = new DistributeCommand({ direction: 'horizontal', distributeType: 'space' }, selectedIds);
+    expect(cmd.execute(page)).toBe(true);
     // 总跨度 600，三个节点各100宽，算法居中后：
     // 新总跨度 = 600 - (300-0) - (600-300) = 保持原跨度 600
     // 但会重新排布使间距相等，x 坐标以中心为基准调整

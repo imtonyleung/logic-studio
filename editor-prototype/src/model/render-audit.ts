@@ -8,16 +8,19 @@
  * - 标签可读性（颜色对比度）
  */
 import type { Page, Node, Edge } from '../model';
+import { detectCollisions as detectBoxCollisions, polylineIntersectsRect } from '../render/geometry';
 
 export type AuditSeverity = 'error' | 'warning' | 'info';
 
 export type AuditCode =
-  | 'text-overflow'       // 文本溢出节点
-  | 'node-collision'      // 节点碰撞
-  | 'edge-node-intersect' // 连线穿过节点
-  | 'low-contrast'        // 低对比度（可读性差）
-  | 'label-clipped'       // 标签被裁剪
-  | 'overflow-boundary';  // 节点超出画布边界
+  | 'text-overflow'        // 文本溢出节点
+  | 'node-collision'       // 节点碰撞
+  | 'edge-node-intersect'  // 连线穿过节点
+  | 'low-contrast'         // 低对比度（可读性差）
+  | 'label-clipped'        // 标签被裁剪
+  | 'overflow-boundary'    // 节点超出画布边界
+  | 'min-font-size'        // 最小字号不足（屏幕 <12px、打印 <10.7px）
+  | 'clickable-area';      // 可点击面积不足（节点 <44px、连线命中带 <3px）
 
 export interface AuditIssue {
   code: AuditCode;
@@ -109,25 +112,196 @@ export function auditRender(page: Page, canvasSize?: { width: number; height: nu
     }
   }
 
-  // 4. 低对比度检测
+  // 4. 最小字号检测（rd-001）
+  const MIN_FONT_SIZE_SCREEN = 12;    // 屏幕 warning
+  const MIN_FONT_SIZE_PRINT = 10.7;   // 打印 error
+
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    if (node.style?.fillColor && node.style?.fontSize) {
-      const contrastRatio = estimateContrastRatio(node.style.fillColor, '#000000');
-      if (contrastRatio < 3) {
+    const fs = node.style?.fontSize ?? 13;
+    if (fs < MIN_FONT_SIZE_PRINT) {
+      issues.push({
+        code: 'min-font-size',
+        severity: 'error',
+        message: `节点 "${node.label.slice(0, 20)}..." 字号 ${fs}px 低于打印下限 ${MIN_FONT_SIZE_PRINT}px`,
+        path: `nodes[${i}]`,
+        affectedIds: [node.id],
+        metrics: { fontSize: fs, threshold: MIN_FONT_SIZE_PRINT },
+      });
+    } else if (fs < MIN_FONT_SIZE_SCREEN) {
+      issues.push({
+        code: 'min-font-size',
+        severity: 'warning',
+        message: `节点 "${node.label.slice(0, 20)}..." 字号 ${fs}px 低于推荐 ${MIN_FONT_SIZE_SCREEN}px`,
+        path: `nodes[${i}]`,
+        affectedIds: [node.id],
+        metrics: { fontSize: fs, threshold: MIN_FONT_SIZE_SCREEN },
+      });
+    }
+  }
+
+  // 泳道头/组标签字号检查
+  if (page.lanes) {
+    for (let i = 0; i < page.lanes.length; i++) {
+      const lane = page.lanes[i];
+      const fs = 13;
+      if (fs < MIN_FONT_SIZE_PRINT) {
         issues.push({
-          code: 'low-contrast',
+          code: 'min-font-size',
+          severity: 'error',
+          message: `泳道 "${lane.name.slice(0, 20)}" 标签字号 ${fs}px 低于打印下限 ${MIN_FONT_SIZE_PRINT}px`,
+          path: `lanes[${i}]`,
+          affectedIds: [lane.id],
+          metrics: { fontSize: fs, threshold: MIN_FONT_SIZE_PRINT },
+        });
+      } else if (fs < MIN_FONT_SIZE_SCREEN) {
+        issues.push({
+          code: 'min-font-size',
           severity: 'warning',
-          message: `节点 "${node.label.slice(0, 20)}..." 文字对比度较低 (${contrastRatio.toFixed(1)}:1)，建议调整颜色`,
-          path: `nodes[${i}]`,
-          affectedIds: [node.id],
-          metrics: { contrastRatio },
+          message: `泳道 "${lane.name.slice(0, 20)}" 标签字号 ${fs}px 低于推荐 ${MIN_FONT_SIZE_SCREEN}px`,
+          path: `lanes[${i}]`,
+          affectedIds: [lane.id],
+          metrics: { fontSize: fs, threshold: MIN_FONT_SIZE_SCREEN },
+        });
+      }
+    }
+  }
+  if (page.groups) {
+    for (let i = 0; i < page.groups.length; i++) {
+      const g = page.groups[i];
+      const fs = g.style?.labelFontSize ?? 13;
+      if (fs < MIN_FONT_SIZE_PRINT) {
+        issues.push({
+          code: 'min-font-size',
+          severity: 'error',
+          message: `组 "${g.name.slice(0, 20)}" 标签字号 ${fs}px 低于打印下限 ${MIN_FONT_SIZE_PRINT}px`,
+          path: `groups[${i}]`,
+          affectedIds: [g.id],
+          metrics: { fontSize: fs, threshold: MIN_FONT_SIZE_PRINT },
+        });
+      } else if (fs < MIN_FONT_SIZE_SCREEN) {
+        issues.push({
+          code: 'min-font-size',
+          severity: 'warning',
+          message: `组 "${g.name.slice(0, 20)}" 标签字号 ${fs}px 低于推荐 ${MIN_FONT_SIZE_SCREEN}px`,
+          path: `groups[${i}]`,
+          affectedIds: [g.id],
+          metrics: { fontSize: fs, threshold: MIN_FONT_SIZE_SCREEN },
         });
       }
     }
   }
 
-  // 5. 画布边界检测
+  // 5. 可点击面积检测（rd-002）
+  const MIN_CLICKABLE_SIZE = 44;  // WCAG 最小触摸目标
+  const MIN_HIT_STROKE = 3;       // 连线最小命中带
+
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const minSide = Math.min(node.width, node.height);
+    if (minSide < MIN_CLICKABLE_SIZE) {
+      issues.push({
+        code: 'clickable-area',
+        severity: 'warning',
+        message: `节点 "${node.label.slice(0, 20)}..." 最小边 ${minSide}px 低于推荐 ${MIN_CLICKABLE_SIZE}px`,
+        path: `nodes[${i}]`,
+        affectedIds: [node.id],
+        metrics: { minSide, threshold: MIN_CLICKABLE_SIZE },
+      });
+    }
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i];
+    const sw = edge.style?.strokeWidth ?? 2;
+    if (sw < MIN_HIT_STROKE) {
+      issues.push({
+        code: 'clickable-area',
+        severity: 'warning',
+        message: `连线 #${i} 线宽 ${sw}px 低于推荐 ${MIN_HIT_STROKE}px`,
+        path: `edges[${i}]`,
+        affectedIds: [edge.id],
+        metrics: { strokeWidth: sw, threshold: MIN_HIT_STROKE },
+      });
+    }
+  }
+
+  // 6. 低对比度检测（rd-003，修正配对）
+  const bg = page.background ?? '#ffffff';
+
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const fillColor = node.style?.fillColor ?? '#ffffff';
+    const fontColor = node.style?.fontColor ?? '#1f2733';
+    const ratio = estimateContrastRatio(fontColor, fillColor);
+    if (ratio < 3) {
+      issues.push({
+        code: 'low-contrast',
+        severity: 'warning',
+        message: `节点 "${node.label.slice(0, 20)}..." 文字色(${fontColor}) vs 填充色(${fillColor}) 对比度仅 ${ratio.toFixed(1)}:1`,
+        path: `nodes[${i}]`,
+        affectedIds: [node.id],
+        metrics: { contrastRatio: ratio },
+      });
+    }
+  }
+
+  // 泳道/组标签对比度
+  if (page.lanes) {
+    for (let i = 0; i < page.lanes.length; i++) {
+      const lane = page.lanes[i];
+      const labelColor = lane.style?.labelColor ?? '#1f2733';
+      const headerColor = lane.style?.headerColor ?? '#e2e8f0';
+      const ratio = estimateContrastRatio(labelColor, headerColor);
+      if (ratio < 3) {
+        issues.push({
+          code: 'low-contrast',
+          severity: 'warning',
+          message: `泳道 "${lane.name.slice(0, 20)}" 标签色(${labelColor}) vs 头底色(${headerColor}) 对比度仅 ${ratio.toFixed(1)}:1`,
+          path: `lanes[${i}]`,
+          affectedIds: [lane.id],
+          metrics: { contrastRatio: ratio },
+        });
+      }
+    }
+  }
+  if (page.groups) {
+    for (let i = 0; i < page.groups.length; i++) {
+      const g = page.groups[i];
+      const labelFontColor = g.style?.labelFontColor ?? '#1f2733';
+      const labelBg = g.style?.fillColor ?? '#e2e8f0';
+      const ratio = estimateContrastRatio(labelFontColor, labelBg);
+      if (ratio < 3) {
+        issues.push({
+          code: 'low-contrast',
+          severity: 'warning',
+          message: `组 "${g.name.slice(0, 20)}" 标签色(${labelFontColor}) vs 组底色(${labelBg}) 对比度仅 ${ratio.toFixed(1)}:1`,
+          path: `groups[${i}]`,
+          affectedIds: [g.id],
+          metrics: { contrastRatio: ratio },
+        });
+      }
+    }
+  }
+
+  // 连线 vs 画布背景对比度
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i];
+    const strokeColor = edge.style?.strokeColor ?? '#64748b';
+    const ratio = estimateContrastRatio(strokeColor, bg);
+    if (ratio < 3) {
+      issues.push({
+        code: 'low-contrast',
+        severity: 'warning',
+        message: `连线 #${i} 线色(${strokeColor}) vs 背景(${bg}) 对比度仅 ${ratio.toFixed(1)}:1`,
+        path: `edges[${i}]`,
+        affectedIds: [edge.id],
+        metrics: { contrastRatio: ratio },
+      });
+    }
+  }
+
+  // 7. 画布边界检测
   if (canvasSize) {
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
@@ -165,31 +339,18 @@ export function auditRender(page: Page, canvasSize?: { width: number; height: nu
 
 /* ── 辅助函数 ─────────────────────────────────────────── */
 
+/** 节点碰撞：复用 geometry 统一实现（minOverlap=5 与原有阈值一致） */
 function detectCollisions(nodes: Node[]): Array<{ nodeIds: [string, string]; overlap: { x: number; y: number } }> {
-  const collisions: Array<{ nodeIds: [string, string]; overlap: { x: number; y: number } }> = [];
-
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i];
-      const b = nodes[j];
-      const overlapX = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
-      const overlapY = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
-
-      if (overlapX > 5 && overlapY > 5) {
-        collisions.push({
-          nodeIds: [a.id, b.id],
-          overlap: { x: overlapX, y: overlapY },
-        });
-      }
-    }
-  }
-
-  return collisions;
+  const boxes = nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height }));
+  return detectBoxCollisions(boxes, { minOverlap: 5 }).map((c) => ({
+    nodeIds: c.ids,
+    overlap: c.overlap,
+  }));
 }
 
 /**
  * 检测连线是否穿过中间节点
- * 简化版：检查边路径上的点是否与节点矩形相交
+ * 复用 geometry 的 polylineIntersectsRect（segment×rect 求交）
  */
 function checkEdgeCrossesNodes(
   edge: Edge,
@@ -204,7 +365,8 @@ function checkEdgeCrossesNodes(
 
   for (const node of allNodes) {
     if (node.id === source.id || node.id === target.id) continue;
-    if (pointsIntersectRect(pathPoints, node)) {
+    const rect = { x: node.x, y: node.y, width: node.width, height: node.height };
+    if (polylineIntersectsRect(pathPoints, rect)) {
       crossing.push(node.id);
     }
   }
@@ -232,49 +394,6 @@ function computeEdgePoints(source: Node, target: Node, _edge: Edge): Array<{ x: 
   }
 
   return points;
-}
-
-function pointsIntersectRect(points: Array<{ x: number; y: number }>, rect: Node): boolean {
-  for (let i = 0; i < points.length - 1; i++) {
-    if (lineIntersectsRect(points[i], points[i + 1], rect)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function lineIntersectsRect(
-  p1: { x: number; y: number },
-  p2: { x: number; y: number },
-  rect: Node
-): boolean {
-  const left = rect.x;
-  const right = rect.x + rect.width;
-  const top = rect.y;
-  const bottom = rect.y + rect.height;
-
-  // 检查线段是否与矩形四条边相交
-  return (
-    lineIntersectsLine(p1, p2, { x: left, y: top }, { x: right, y: top }) ||
-    lineIntersectsLine(p1, p2, { x: right, y: top }, { x: right, y: bottom }) ||
-    lineIntersectsLine(p1, p2, { x: right, y: bottom }, { x: left, y: bottom }) ||
-    lineIntersectsLine(p1, p2, { x: left, y: bottom }, { x: left, y: top })
-  );
-}
-
-function lineIntersectsLine(
-  p1: { x: number; y: number },
-  p2: { x: number; y: number },
-  p3: { x: number; y: number },
-  p4: { x: number; y: number }
-): boolean {
-  const denom = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
-  if (Math.abs(denom) < 0.0001) return false;
-
-  const t = ((p1.x - p3.x) * (p3.y - p4.y) - (p1.y - p3.y) * (p3.x - p4.x)) / denom;
-  const u = -((p1.x - p2.x) * (p1.y - p3.y) - (p1.y - p2.y) * (p1.x - p3.x)) / denom;
-
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
 }
 
 /**

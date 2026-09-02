@@ -7,6 +7,7 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
 import * as dagre from '@dagrejs/dagre';
 import type { Page, Node, Edge } from '../model';
+import { detectCollisions as detectBoxCollisions } from '../render/geometry';
 
 export type LayoutAlgorithm = 'elk-hierarchical' | 'elk-layered' | 'dagre' | 'manual';
 
@@ -25,6 +26,12 @@ export interface LayoutOptions {
   gridSize?: number;
   /** 居中画布 */
   center?: boolean;
+  /**
+   * 节点层优先级（nodeId → 数值，越大越靠上层）。
+   * 用于结构图按架构层次排列（arch-004：用户→网关→服务→存储），
+   * 映射为 ELK 的 org.eclipse.elk.layered.priority 属性。
+   */
+  layerPriority?: Map<string, number>;
 }
 
 export interface LayoutResult {
@@ -48,6 +55,7 @@ const DEFAULT_OPTIONS: Required<LayoutOptions> = {
   snapToGrid: false,
   gridSize: 20,
   center: true,
+  layerPriority: new Map(),
 };
 
 /* ── 公共接口 ─────────────────────────────────────────── */
@@ -168,6 +176,11 @@ function buildElkGraph(nodes: Node[], edges: Edge[], opts: Required<LayoutOption
         'org.eclipse.elk.edgeSpacingFactor': '0.5',
       },
     };
+    // 结构图按架构层次排列（arch-004）：优先级越高越靠上层
+    const priority = opts.layerPriority?.get(node.id);
+    if (priority !== undefined) {
+      elkNode.properties['org.eclipse.elk.layered.priority'] = String(priority);
+    }
     elkNodeMap.set(node.id, elkNode);
     return elkNode;
   });
@@ -380,28 +393,15 @@ export function applyLayoutToPage(
 
 /**
  * 检测节点碰撞（用于布局后的自检）
+ * 收编复用 render/geometry 的统一碰撞原语，消除重复实现。
  */
 export function detectCollisions(
   nodes: Node[],
   tolerance: number = 5
 ): Array<{ nodeIds: [string, string]; overlap: { x: number; y: number } }> {
-  const collisions: Array<{ nodeIds: [string, string]; overlap: { x: number; y: number } }> = [];
-
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i];
-      const b = nodes[j];
-      const overlapX = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
-      const overlapY = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
-
-      if (overlapX > 0 && overlapY > 0 && (overlapX + overlapY) > tolerance) {
-        collisions.push({
-          nodeIds: [a.id, b.id],
-          overlap: { x: overlapX, y: overlapY },
-        });
-      }
-    }
-  }
-
-  return collisions;
+  const boxes = nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height }));
+  return detectBoxCollisions(boxes, { minSum: tolerance }).map((c) => ({
+    nodeIds: c.ids,
+    overlap: c.overlap,
+  }));
 }

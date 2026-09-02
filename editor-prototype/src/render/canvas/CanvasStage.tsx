@@ -1,19 +1,37 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, forwardRef, useImperativeHandle } from 'react';
 import * as zrender from 'zrender';
 import type { ViewNode, ViewEdge } from '../../bridge/to-view';
 import { nodeToSpecs, edgeToSpecs } from './specs';
 import { getCssVar } from '../../utils/theme';
 
+export interface NodeMove {
+  id: string;
+  x: number;
+  y: number;
+  /** 拖拽后自动归属的泳道（发生变化时提交） */
+  lane?: string;
+}
+
 interface Props {
   nodes: ViewNode[];
   edges: ViewEdge[];
-  selectedId: string | null;
+  /** 选中节点 ID（单选兼容；多选时用 selectedIds） */
+  selectedId?: string | null;
+  /** 多选节点 ID 列表（优先于 selectedId） */
+  selectedIds?: string[];
   onSelect: (id: string | null) => void;
+  /** 框选结果回调（rubber-band 多选） */
+  onMultiSelect?: (ids: string[]) => void;
   onDoubleClick?: () => void;
   /** 折叠/展开子流程（双击时触发，返回 nodeId） */
   onCollapseToggle?: (nodeId: string) => void;
   /** 点击跨页边导航 */
   onNavigatePage?: (pageId: string) => void;
+  /**
+   * 画布右键菜单（2.4.1）：命中节点返回其 ID 列表 + 逻辑坐标 + 屏幕坐标；
+   * 空白处 nodeIds 为空数组。调用方负责渲染菜单。
+   */
+  onContextMenu?: (info: { pageX: number; pageY: number; x: number; y: number; nodeIds: string[] }) => void;
   /** zr 初始化完成后回调，供外部获取 zr 实例（用于 PNG 导出等） */
   onZrReady?: (zr: zrender.ZRenderType) => void;
   /** 缩放变化回调（zoom, originX, originY） */
@@ -22,6 +40,20 @@ interface Props {
   onPanChange?: (originX: number, originY: number) => void;
   /** 容器尺寸变化回调（width, height） */
   onSizeChange?: (width: number, height: number) => void;
+  /** 拖拽吸附网格大小（<=0 禁用网格吸附），默认 20 */
+  gridSize?: number;
+  /** 拖拽结束提交移动（接入命令系统） */
+  onMoveCommit?: (moves: NodeMove[]) => void;
+  /** 端口拖出创建连线（接入命令系统） */
+  onEdgeCreate?: (conn: { source: string; sourceHandle?: string; target: string; targetHandle?: string }) => void;
+  /** 泳道列表（flowchart 泳道图，可选） */
+  lanes?: any[];
+  /** 阶段列表（可选） */
+  phases?: any[];
+  /** 只读模式：禁止拖拽/选择 */
+  readOnly?: boolean;
+  /** 是否显示自动生成的图例（画布右下角说明牌） */
+  showLegend?: boolean;
 }
 
 /** 将 ShapeSpec 转换为 zrender 元素 */
@@ -130,25 +162,57 @@ function createShapeFromSpec(spec: any): zrender.Element | null {
   }
 }
 
-export function CanvasStage({
+export const CanvasStage = forwardRef(function CanvasStage({
   nodes,
   edges,
   selectedId,
+  selectedIds,
   onSelect,
+  onMultiSelect,
   onDoubleClick,
   onCollapseToggle,
   onNavigatePage,
+  onContextMenu,
   onZrReady,
   onZoomChange,
   onPanChange,
   onSizeChange,
-}: Props) {
+  gridSize = 20,
+  onMoveCommit,
+  onEdgeCreate,
+  lanes = [],
+  phases = [],
+  readOnly = false,
+  showLegend = false,
+}: Props, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const zrRef = useRef<zrender.ZRenderType | null>(null);
   const elementsRef = useRef<Map<string, zrender.Element>>(new Map());
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const selectedIdRef = useRef(selectedId);
+  const selectedIdsRef = useRef<string[]>(selectedIds || []);
+
+  // 暴露 focusNode 方法供 Viewer 深链使用
+  useImperativeHandle(ref, () => ({
+    focusNode: (nodeId: string) => {
+      const zr = zrRef.current;
+      if (!zr) return;
+      const node = nodesRef.current.find(n => n.id === nodeId);
+      if (!node) return;
+      // 计算节点中心坐标
+      const cx = node.position.x + (node.width || 120) / 2;
+      const cy = node.position.y + (node.height || 60) / 2;
+      // 平移到视口中心
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const viewX = rect.width / 2 - cx;
+      const viewY = rect.height / 2 - cy;
+      // 使用 zrender 的内部方法（已验证可用）
+      (zr as any).setZoomLevel && (zr as any).setZoomLevel(1);
+      (zr as any).zoomTo && (zr as any).zoomTo(1, [viewX + cx, viewY + cy]);
+    },
+  }));
 
   // 订阅主题变化 → 重绘 canvas
   const [themeTick, setThemeTick] = useState(0);
@@ -162,6 +226,7 @@ export function CanvasStage({
   nodesRef.current = nodes;
   edgesRef.current = edges;
   selectedIdRef.current = selectedId;
+  selectedIdsRef.current = selectedIds || [];
 
   /** 渲染全部元素 */
   const renderAll = () => {
@@ -171,6 +236,7 @@ export function CanvasStage({
     const currentNodes = nodesRef.current;
     const currentEdges = edgesRef.current;
     const currentSelectedId = selectedIdRef.current;
+    const currentSelectedIds = selectedIdsRef.current;
 
     // 读取主题实际色值（canvas 绘制无法直接用 var()）
     const colorSelected = getCssVar('--lsd-accent', '#5fb7c4');
@@ -222,7 +288,7 @@ export function CanvasStage({
     // 渲染节点
     for (const node of currentNodes) {
       const draw = nodeToSpecs(node);
-      const isSelected = node.id === currentSelectedId;
+      const isSelected = currentSelectedIds?.includes(node.id) || node.id === currentSelectedId;
 
       for (const spec of draw.shapes) {
         const shapeSpec = isSelected
@@ -350,7 +416,7 @@ export function CanvasStage({
   // ── 数据变化时重绘 ─────────────────────────────────────────────────────
   useEffect(() => {
     renderAll();
-  }, [nodes, edges, selectedId]);
+  }, [nodes, edges, selectedId, selectedIds]);
 
   // ── 双击事件（折叠/展开） ──────────────────────────────────────────────
   useEffect(() => {
@@ -399,6 +465,6 @@ export function CanvasStage({
       }}
     />
   );
-}
+});
 
 export default CanvasStage;

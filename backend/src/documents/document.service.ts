@@ -69,7 +69,9 @@ export class DocumentService {
       params,
     );
     const docs = result.rows.map(r => this.toDto(r)) as any[];
-    for (const doc of docs) {
+    // 并行加载所有文档的 graphData 和锁状态
+    await Promise.all(docs.map(async (doc) => {
+      doc.graphData = await this.getGraphData(doc.id);
       const lock = await this.lockService.getStatus(doc.id);
       if (lock) {
         doc.lock = {
@@ -79,7 +81,7 @@ export class DocumentService {
           expiresAt: lock.expiresAt.toISOString(),
         };
       }
-    }
+    }));
     return {
       data: docs,
       total: parseInt(countResult.rows[0].count, 10),
@@ -104,6 +106,8 @@ export class DocumentService {
         expiresAt: lock.expiresAt.toISOString(),
       };
     }
+    // 加载实际 graphData
+    doc.graphData = await this.getGraphData(id);
     return doc;
   }
 
@@ -126,7 +130,7 @@ export class DocumentService {
     if (data.graphData) {
       await this.client.query(
         `INSERT INTO document_contents (id, document_id, content_json, content_size, etag, version, created_at, updated_at)
-         VALUES (gen_random_uuid(), $1, $2, LENGTH($2), md5($2), 1, NOW(), NOW())`,
+         VALUES (gen_random_uuid(), $1, $2::jsonb, LENGTH($2::text), md5($2::text), 1, NOW(), NOW())`,
         [doc.id, JSON.stringify(data.graphData)],
       );
     }
@@ -137,6 +141,7 @@ export class DocumentService {
   async update(
     id: string,
     data: Partial<{ title: string; description: string; type: DocumentType; status: DocumentStatus; graphData: any }>,
+    actor?: { userId?: string; username?: string },
   ): Promise<Document> {
     const existing = await this.findById(id);
     if (!existing) throw new NotFoundException('Document not found');
@@ -169,15 +174,31 @@ export class DocumentService {
       );
     }
 
-    // 更新内容
+    // 更新内容：INSERT 新版本行（保留历史）；etag 去重，内容未变不新增版本
     if (data.graphData !== undefined) {
       const contentJson = JSON.stringify(data.graphData);
-      await this.client.query(
-        `UPDATE document_contents 
-         SET content_json = $1, content_size = LENGTH($1), etag = md5($1), version = version + 1, updated_at = NOW()
-         WHERE document_id = $2`,
-        [contentJson, id],
+      const crypto = await import('crypto');
+      const etag = crypto.createHash('md5').update(contentJson).digest('hex');
+      const latest = await this.client.query(
+        `SELECT version, etag FROM document_contents WHERE document_id = $1 ORDER BY version DESC LIMIT 1`,
+        [id],
       );
+      if (!latest.rows[0] || latest.rows[0].etag !== etag) {
+        await this.client.query(
+          `INSERT INTO document_contents (id, document_id, content_json, content_size, etag, version, created_at, updated_at, changed_by, changed_by_username)
+           VALUES (gen_random_uuid(), $1, $2::jsonb, LENGTH($2::text), $3,
+                   (SELECT COALESCE(MAX(version), 0) + 1 FROM document_contents WHERE document_id = $1),
+                   NOW(), NOW(), $4, $5)`,
+          [id, contentJson, etag, actor?.userId ?? null, actor?.username ?? null],
+        );
+        const version = await this.client.query(
+          `SELECT MAX(version) as v FROM document_contents WHERE document_id = $1`,
+          [id],
+        );
+        await this.logAudit(id, actor?.userId, actor?.username, 'save', {
+          version: version.rows[0]?.v ?? 1,
+        });
+      }
     }
 
     return this.findById(id) as Promise<Document>;
@@ -192,21 +213,95 @@ export class DocumentService {
     return { id: result.rows[0].id };
   }
 
-  /** 获取文档版本历史 */
+  /** 获取文档版本历史（轻量列表，不含 content_json） */
   async getVersions(documentId: string, limit = 20): Promise<any[]> {
     const result = await this.client.query(
-      `SELECT id, document_id, content_json, version, content_size, etag, created_at, updated_at
+      `SELECT id, document_id, version, content_size, etag, label, tags, changed_by, changed_by_username, created_at, updated_at
        FROM document_contents
        WHERE document_id = $1
        ORDER BY version DESC
        LIMIT $2`,
       [documentId, limit],
     );
-    return result.rows;
+    return result.rows.map((r) => ({
+      ...r,
+      tags: r.tags ?? [],
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    }));
   }
 
-  /** 回滚到指定版本 */
-  async rollbackToVersion(documentId: string, targetVersion: number): Promise<Document> {
+  /** 获取单个版本的完整内容（Delta 对比 / 回滚预览用） */
+  async getVersionDetail(documentId: string, version: number): Promise<any | null> {
+    const result = await this.client.query(
+      `SELECT id, document_id, content_json, content_size, etag, label, tags, changed_by, changed_by_username, version, created_at
+       FROM document_contents
+       WHERE document_id = $1 AND version = $2`,
+      [documentId, version],
+    );
+    if (!result.rows[0]) return null;
+    const row = result.rows[0];
+    let content: any = null;
+    try {
+      content = JSON.parse(row.content_json);
+    } catch {
+      content = row.content_json;
+    }
+    return {
+      id: row.id,
+      documentId: row.document_id,
+      version: row.version,
+      contentSize: row.content_size,
+      etag: row.etag,
+      label: row.label,
+      tags: row.tags ?? [],
+      changedBy: row.changed_by,
+      changedByUsername: row.changed_by_username,
+      createdAt: row.created_at,
+      content,
+    };
+  }
+
+  /** 版本命名与标签（6.2.4） */
+  async setVersionMeta(
+    documentId: string,
+    version: number,
+    meta: { label?: string | null; tags?: string[] },
+    actor?: { userId?: string; username?: string },
+  ): Promise<any> {
+    const fields: string[] = [];
+    const values: any[] = [];
+    let idx = 1;
+    if (meta.label !== undefined) {
+      fields.push(`label = $${idx++}`);
+      values.push(meta.label);
+    }
+    if (meta.tags !== undefined) {
+      fields.push(`tags = $${idx++}`);
+      values.push(meta.tags);
+    }
+    if (fields.length === 0) throw new NotFoundException('No meta to update');
+
+    const result = await this.client.query(
+      `UPDATE document_contents SET ${fields.join(', ')} WHERE document_id = $${idx} AND version = $${idx + 1} RETURNING version, label, tags`,
+      [...values, documentId, version],
+    );
+    if (!result.rows[0]) throw new NotFoundException('Version not found');
+
+    await this.logAudit(documentId, actor?.userId, actor?.username, 'version-meta', {
+      version,
+      label: meta.label,
+      tags: meta.tags,
+    });
+    return result.rows[0];
+  }
+
+  /** 回滚到指定版本：以目标内容新建最新版本（保留历史、可再撤销） */
+  async rollbackToVersion(
+    documentId: string,
+    targetVersion: number,
+    actor?: { userId?: string; username?: string },
+  ): Promise<Document> {
     const result = await this.client.query(
       `SELECT content_json FROM document_contents
        WHERE document_id = $1 AND version = $2`,
@@ -218,12 +313,68 @@ export class DocumentService {
 
     const content = result.rows[0].content_json;
     await this.client.query(
-      `INSERT INTO document_contents (id, document_id, content_json, content_size, etag, version, created_at, updated_at)
-       VALUES (gen_random_uuid(), $1, $2, LENGTH($2), md5($2), (SELECT MAX(version) FROM document_contents WHERE document_id = $1) + 1, NOW(), NOW())`,
-      [documentId, content],
+      `INSERT INTO document_contents (id, document_id, content_json, content_size, etag, version, created_at, updated_at, changed_by, changed_by_username)
+       VALUES (gen_random_uuid(), $1, $2::jsonb, LENGTH($2::text), md5($2::text), (SELECT MAX(version) FROM document_contents WHERE document_id = $1) + 1, NOW(), NOW(), $3, $4)`,
+      [documentId, content, actor?.userId ?? null, actor?.username ?? null],
     );
+    await this.logAudit(documentId, actor?.userId, actor?.username, 'rollback', {
+      fromVersion: targetVersion,
+      toVersion: (await this.client.query(
+        `SELECT MAX(version) as v FROM document_contents WHERE document_id = $1`,
+        [documentId],
+      )).rows[0]?.v ?? targetVersion + 1,
+    });
 
     return this.findById(documentId) as Promise<Document>;
+  }
+
+  /** 记录操作审计日志（6.2.5） */
+  async logAudit(
+    documentId: string,
+    userId?: string,
+    username?: string,
+    action: string = 'unknown',
+    detail: Record<string, unknown> = {},
+  ): Promise<void> {
+    try {
+      await this.client.query(
+        `INSERT INTO audit_logs (document_id, user_id, username, action, detail)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [documentId, userId ?? null, username ?? null, action, JSON.stringify(detail)],
+      );
+    } catch (e) {
+      this.logger.warn(`logAudit failed (${action}): ${(e as Error).message}`);
+    }
+  }
+
+  /** 查询文档操作审计日志 */
+  async getAuditLogs(documentId: string, limit = 100): Promise<any[]> {
+    const result = await this.client.query(
+      `SELECT id, user_id, username, action, detail, created_at
+       FROM audit_logs
+       WHERE document_id = $1
+       ORDER BY created_at DESC
+       LIMIT $2`,
+      [documentId, limit],
+    );
+    return result.rows.map((r) => ({
+      ...r,
+      detail: typeof r.detail === 'string' ? JSON.parse(r.detail) : r.detail,
+    }));
+  }
+
+  /** 从 document_contents 获取文档最新版本的 graphData */
+  private async getGraphData(documentId: string): Promise<any> {
+    const result = await this.client.query(
+      `SELECT content_json FROM document_contents
+       WHERE document_id = $1
+       ORDER BY version DESC LIMIT 1`,
+      [documentId],
+    );
+    if (result.rows[0]?.content_json) {
+      return result.rows[0].content_json;
+    }
+    return {};
   }
 
   private toDto(row: any): Document {
@@ -233,7 +384,7 @@ export class DocumentService {
       description: row.description,
       type: row.type,
       status: row.status,
-      graphData: {},
+      graphData: {} as any, // placeholder, will be set async
       owner_id: row.owner_id,
       createdAt: row.created_at,
       updatedAt: row.updated_at,

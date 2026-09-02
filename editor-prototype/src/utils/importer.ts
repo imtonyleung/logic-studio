@@ -1,5 +1,5 @@
 /**
- * 导入解析器 — 支持自有 .lsd 与 Visio .vsdx 两种格式
+ * 导入解析器 — 支持自有 .lsd、Visio .vsdx、Mermaid、PlantUML 四种格式
  * 输出统一为 React Flow 可用的 { nodes, edges }
  */
 import { unzipSync, strFromU8 } from 'fflate';
@@ -13,12 +13,162 @@ export interface ImportedGraph {
 
 const DEFAULT_STYLE = { fillColor: '#3B82F6', strokeColor: '#1e293b', strokeWidth: 2, fontSize: 14 };
 
+// ── Mermaid 解析 ────────────────────────────────────────────────────────────
+
+export function parseMermaidCode(code: string): ImportedGraph {
+  const nodes: EditorNode[] = [];
+  const edges: EditorEdge[] = [];
+  const nodeMap = new Map<string, string>(); // mermaid id → editor node id
+  let nodeIdCounter = 0;
+
+  // 匹配节点: id[文本] / id{文本} / id(文本) / id((文本))
+  const nodePatterns = [
+    { regex: /([A-Za-z_]\w*)\s*\[([^\]]*)\]/g, type: 'process' },
+    { regex: /([A-Za-z_]\w*)\s*\{([^}]*)\}/g, type: 'decision' },
+    { regex: /([A-Za-z_]\w*)\s*\(([^)]*)\)/g, type: 'terminator' },
+    { regex: /([A-Za-z_]\w*)\s*\(\(([^)]*)\)\)/g, type: 'terminator' },
+  ];
+
+  const allNodes = new Map<string, { label: string; type: string }>();
+
+  for (const { regex, type } of nodePatterns) {
+    let match;
+    while ((match = regex.exec(code)) !== null) {
+      const id = match[1];
+      const label = match[2].trim();
+      if (!allNodes.has(id) || type !== 'process') {
+        allNodes.set(id, { label, type });
+      }
+    }
+  }
+
+  allNodes.forEach(({ label, type }, id) => {
+    const editorId = `n_${id}`;
+    nodeMap.set(id, editorId);
+    nodes.push({
+      id: editorId,
+      type: normalizeType(type),
+      position: { x: 100 + (nodeIdCounter % 3) * 200, y: 100 + Math.floor(nodeIdCounter / 3) * 100 },
+      data: { label, style: { ...DEFAULT_STYLE } },
+      width: 120,
+      height: 60,
+    });
+    nodeIdCounter++;
+  });
+
+  // 匹配边: id --> id | id -->|标签| id
+  const edgeRegex = /([A-Za-z_]\w*)\s*-->\s*(?:\|([^|]*)\|)\s*([A-Za-z_]\w*)/g;
+  let edgeMatch;
+  while ((edgeMatch = edgeRegex.exec(code)) !== null) {
+    const fromId = nodeMap.get(edgeMatch[1]);
+    const toId = nodeMap.get(edgeMatch[3]);
+    if (fromId && toId) {
+      edges.push({
+        id: `e_${fromId}_to_${toId}`,
+        source: fromId,
+        target: toId,
+        label: edgeMatch[2]?.trim(),
+      });
+    }
+  }
+
+  // 简单边: id --> id
+  const simpleEdgeRegex = /([A-Za-z_]\w*)\s*-->\s*([A-Za-z_]\w*)/g;
+  while ((edgeMatch = simpleEdgeRegex.exec(code)) !== null) {
+    const fromId = nodeMap.get(edgeMatch[1]);
+    const toId = nodeMap.get(edgeMatch[2]);
+    if (fromId && toId && !edges.some((e) => e.source === fromId && e.target === toId)) {
+      edges.push({
+        id: `e_${fromId}_to_${toId}`,
+        source: fromId,
+        target: toId,
+        label: undefined,
+      });
+    }
+  }
+
+  return {
+    title: 'Mermaid 导入',
+    nodes,
+    edges,
+  };
+}
+
+// ── PlantUML 解析 ───────────────────────────────────────────────────────────
+
+export function parsePlantUmlCode(code: string): ImportedGraph {
+  const nodes: EditorNode[] = [];
+  const edges: EditorEdge[] = [];
+  const nodeMap = new Map<string, string>();
+  let nodeIdCounter = 0;
+
+  // 移除 @startuml / @enduml
+  const cleanCode = code.replace(/@startuml[\s\S]*?@enduml/g, (match) => {
+    return match.replace(/@startuml/g, '').replace(/@enduml/g, '');
+  });
+
+  // 匹配节点: label : description; 或 label : description
+  const nodeRegex = /([^\s:]+)\s*:\s*([^\n;]+)/g;
+  const nodeLabels = new Set<string>();
+  let match;
+  while ((match = nodeRegex.exec(cleanCode)) !== null) {
+    const label = match[1].trim();
+    const desc = match[2].trim();
+    if (!nodeLabels.has(label)) {
+      nodeLabels.add(label);
+      const editorId = `n_${label}`;
+      nodeMap.set(label, editorId);
+      nodes.push({
+        id: editorId,
+        type: 'process',
+        position: { x: 100 + (nodeIdCounter % 3) * 200, y: 100 + Math.floor(nodeIdCounter / 3) * 100 },
+        data: { label: desc || label, style: { ...DEFAULT_STYLE } },
+        width: 120,
+        height: 60,
+      });
+      nodeIdCounter++;
+    }
+  }
+
+  // 匹配边: A --> B 或 A --> B: label
+  const edgeRegex = /([^\s-]+)\s*-->\s*([^\s:]+)(?::\s*([^;\n]+))?/g;
+  while ((match = edgeRegex.exec(cleanCode)) !== null) {
+    const fromLabel = match[1].trim();
+    const toLabel = match[2].trim();
+    const label = match[3]?.trim();
+    const fromId = nodeMap.get(fromLabel);
+    const toId = nodeMap.get(toLabel);
+    if (fromId && toId) {
+      edges.push({
+        id: `e_${fromId}_to_${toId}`,
+        source: fromId,
+        target: toId,
+        label,
+      });
+    }
+  }
+
+  return {
+    title: 'PlantUML 导入',
+    nodes,
+    edges,
+  };
+}
+
 /**
  * 根据文件扩展名/内容识别格式并解析
  */
 export async function importFile(file: File): Promise<ImportedGraph> {
   const name = file.name.toLowerCase();
   if (name.endsWith('.vsdx')) return parseVsdx(file);
+  if (name.endsWith('.mmd') || name.endsWith('.mermaid')) {
+    const text = await file.text();
+    return parseMermaidCode(text);
+  }
+  if (name.endsWith('.puml') || name.endsWith('.plantuml')) {
+    const text = await file.text();
+    return parsePlantUmlCode(text);
+  }
   if (name.endsWith('.json') || name.endsWith('.lsd')) return parseFlowchartJson(file);
   // 兜底：尝试按 JSON 解析
   return parseFlowchartJson(file);

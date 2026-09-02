@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/auth-context';
+import { useNavigate } from 'react-router-dom';
 
 export function LoginPage() {
   const [isRegister, setIsRegister] = useState(false);
@@ -9,6 +10,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login, register } = useAuth();
+  const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,6 +22,8 @@ export function LoginPage() {
       } else {
         await login(email, password);
       }
+      // 登录/注册成功后跳转首页
+      navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : '操作失败，请重试');
     } finally {

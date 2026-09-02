@@ -67,10 +67,12 @@ export function createNode(
     ...(partial.children !== undefined ? { children: partial.children } : {}),
     ...(partial.collapsed !== undefined ? { collapsed: partial.collapsed } : {}),
     ...(partial.labelPosition !== undefined ? { labelPosition: partial.labelPosition } : {}),
+    ...(partial.lane !== undefined ? { lane: partial.lane } : {}),
+    ...(partial.col !== undefined ? { col: partial.col } : {}),
   };
 }
 
-/** 创建连线 */
+/** 创建连线（默认正交布线：对齐→直线、错位→折线，符合 Archify 风格） */
 export function createEdge(
   partial: Partial<Edge> & { id?: string; from: string; to: string },
 ): Edge {
@@ -80,6 +82,7 @@ export function createEdge(
     from: partial.from,
     to: partial.to,
     style: { ...DEFAULT_EDGE_STYLE, ...(partial.style ?? {}) },
+    lineType: partial.lineType ?? 'orthogonal',
     ...(partial.label !== undefined ? { label: partial.label } : {}),
     ...(partial.type !== undefined ? { type: partial.type } : {}),
     ...(partial.points !== undefined ? { points: partial.points } : {}),
@@ -141,7 +144,7 @@ export class RemoveNodeCommand implements Command {
   }
 }
 
-export type NodePatch = Partial<Pick<Node, 'x' | 'y' | 'width' | 'height' | 'label' | 'zIndex' | 'rotation' | 'collapsed'>>;
+export type NodePatch = Partial<Pick<Node, 'x' | 'y' | 'width' | 'height' | 'label' | 'zIndex' | 'rotation' | 'collapsed' | 'lane' | 'col' | 'data'>>;
 
 export class UpdateNodeCommand implements Command {
   readonly id = 'update-node';
@@ -243,7 +246,7 @@ export class RemoveEdgeCommand implements Command {
   }
 }
 
-export type EdgePatch = Partial<Pick<Edge, 'label' | 'style' | 'type' | 'points' | 'animated' | 'order' | 'fromPort' | 'toPort' | 'sourceHandle' | 'targetHandle' | 'labelPosition'>>;
+export type EdgePatch = Partial<Pick<Edge, 'label' | 'style' | 'type' | 'lineType' | 'points' | 'animated' | 'order' | 'fromPort' | 'toPort' | 'sourceHandle' | 'targetHandle' | 'labelPosition'>>;
 
 export class UpdateEdgeCommand implements Command {
   readonly id = 'update-edge';
@@ -260,12 +263,22 @@ export class UpdateEdgeCommand implements Command {
     const e = findEdge(page, this.edgeId);
     if (!e) return false;
     this.old = captureOld(e, this.patch) as EdgePatch;
-    Object.assign(e, this.patch);
+    // style 深合并：只覆盖 patch 涉及的键，保留其余样式
+    if (this.patch.style) {
+      e.style = { ...e.style, ...this.patch.style };
+    }
+    const { style: _style, ...rest } = this.patch;
+    Object.assign(e, rest);
     return true;
   }
   undo(page: Page): void {
     const e = findEdge(page, this.edgeId);
-    if (e && this.old) Object.assign(e, this.old);
+    if (!e || !this.old) return;
+    if (this.old.style) {
+      e.style = { ...e.style, ...this.old.style };
+    }
+    const { style: _style, ...rest } = this.old;
+    Object.assign(e, rest);
   }
   canMergeWith(next: Command): boolean {
     return next instanceof UpdateEdgeCommand && next.edgeId === this.edgeId;
@@ -277,7 +290,7 @@ export class UpdateEdgeCommand implements Command {
 
 /* ── 页面命令 ─────────────────────────────────────────── */
 
-export type PagePatch = Partial<Pick<Page, 'name' | 'background' | 'grid' | 'viewport'>>;
+export type PagePatch = Partial<Pick<Page, 'name' | 'background' | 'grid' | 'viewport' | 'layers'>>;
 
 export class UpdatePageCommand implements Command {
   readonly id = 'update-page';

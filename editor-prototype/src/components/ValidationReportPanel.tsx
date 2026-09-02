@@ -40,6 +40,12 @@ const RULE_CODE_LABELS: Record<RuleCode, string> = {
   'sm-no-event': '状态无事件',
   'seq-orphan-message': '孤儿消息',
   'seq-unpaired-message': '未配对消息',
+  'wf-lane-empty': '空泳道',
+  'wf-lane-overflow': '泳道越界',
+  'wf-lane-head-clash': '节点撞泳道头',
+  'wf-lane-gap': '泳道间距过小',
+  'wf-lane-phase-overlap': '阶段重叠',
+  'wf-lane-col-offset': '列位置偏差',
   'global-duplicate-id': 'ID 重复',
   'global-orphan-node': '孤立节点',
 };
@@ -51,6 +57,8 @@ const AUDIT_CODE_LABELS: Record<AuditCode, string> = {
   'low-contrast': '对比度低',
   'label-clipped': '标签裁剪',
   'overflow-boundary': '超出边界',
+  'min-font-size': '字号过小',
+  'clickable-area': '可点击面积',
 };
 
 export const ValidationReportPanel: React.FC<ValidationReportPanelProps> = ({

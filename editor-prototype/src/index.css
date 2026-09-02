@@ -24,6 +24,14 @@
   /* 圆角 */
   --lsd-radius-sm: 0.5rem;
   --lsd-radius-md: 1rem;
+
+  /* 边框宽度（双主题共享） */
+  --lsd-stroke-none: 0px;
+  --lsd-stroke-thin: 0.5px;
+  --lsd-stroke-normal: 1px;
+  --lsd-stroke-medium: 2px;
+  --lsd-stroke-thick: 3px;
+  --lsd-stroke-heavy: 4px;
 }
 
 /* ============================================
@@ -57,6 +65,37 @@
   --lsd-sem-cloud-fill: rgba(217, 184, 113, 0.14);
   --lsd-sem-message-fill: rgba(217, 154, 108, 0.14);
   --lsd-sem-external-fill: rgba(132, 147, 166, 0.14);
+
+  /* 阴影（4 阶） */
+  --lsd-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 1px rgba(0, 0, 0, 0.2);
+  --lsd-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.35), 0 2px 4px -2px rgba(0, 0, 0, 0.25);
+  --lsd-shadow-lg: 0 10px 25px -3px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.3);
+  --lsd-shadow-xl: 0 20px 50px -8px rgba(0, 0, 0, 0.45);
+
+  /* 渐变起止色（配合 linear-gradient() 使用，from 即语义色） */
+  --lsd-grd-frontend-from: #5fb7c4;
+  --lsd-grd-frontend-to: #8ecdd8;
+  --lsd-grd-backend-from: #6fb89a;
+  --lsd-grd-backend-to: #94cfb4;
+  --lsd-grd-database-from: #9d97cf;
+  --lsd-grd-database-to: #b8b3de;
+  --lsd-grd-security-from: #d68aa0;
+  --lsd-grd-security-to: #e4aec0;
+  --lsd-grd-cloud-from: #d9b871;
+  --lsd-grd-cloud-to: #e4cf94;
+  --lsd-grd-message-from: #d99a6c;
+  --lsd-grd-message-to: #e8b992;
+  --lsd-grd-external-from: #8493a6;
+  --lsd-grd-external-to: #a3b0c0;
+  --lsd-grd-panel-from: #131c2e;
+  --lsd-grd-panel-to: #1e2a40;
+
+  /* 透明度 */
+  --lsd-opacity-hover: 0.1;
+  --lsd-opacity-active: 0.15;
+  --lsd-opacity-disabled: 0.38;
+  --lsd-opacity-mask: 0.65;
+  --lsd-opacity-overlay: 0.9;
 
   /* 兼容旧变量名（过渡期） */
   --lsd-primary: #5fb7c4;
@@ -99,6 +138,37 @@
   --lsd-sem-cloud-fill: rgba(176, 138, 62, 0.1);
   --lsd-sem-message-fill: rgba(176, 110, 69, 0.1);
   --lsd-sem-external-fill: rgba(92, 107, 126, 0.1);
+
+  /* 阴影（4 阶） */
+  --lsd-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 1px rgba(0, 0, 0, 0.04);
+  --lsd-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+  --lsd-shadow-lg: 0 10px 25px -3px rgba(0, 0, 0, 0.1), 0 4px 8px -4px rgba(0, 0, 0, 0.06);
+  --lsd-shadow-xl: 0 20px 50px -8px rgba(0, 0, 0, 0.12);
+
+  /* 渐变起止色（配合 linear-gradient() 使用，from 即语义色） */
+  --lsd-grd-frontend-from: #3e8c97;
+  --lsd-grd-frontend-to: #6aacb5;
+  --lsd-grd-backend-from: #4e8e74;
+  --lsd-grd-backend-to: #78ac96;
+  --lsd-grd-database-from: #6e68a8;
+  --lsd-grd-database-to: #928cc0;
+  --lsd-grd-security-from: #b05e76;
+  --lsd-grd-security-to: #c8889a;
+  --lsd-grd-cloud-from: #b08a3e;
+  --lsd-grd-cloud-to: #c8a86a;
+  --lsd-grd-message-from: #b06e45;
+  --lsd-grd-message-to: #c8926e;
+  --lsd-grd-external-from: #5c6b7e;
+  --lsd-grd-external-to: #7e8b9c;
+  --lsd-grd-panel-from: #ffffff;
+  --lsd-grd-panel-to: #f2f4f7;
+
+  /* 透明度 */
+  --lsd-opacity-hover: 0.08;
+  --lsd-opacity-active: 0.12;
+  --lsd-opacity-disabled: 0.38;
+  --lsd-opacity-mask: 0.55;
+  --lsd-opacity-overlay: 0.85;
 
   /* 兼容旧变量名（过渡期） */
   --lsd-primary: #3e8c97;

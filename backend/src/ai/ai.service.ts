@@ -180,10 +180,32 @@ export class AIService {
       if (['vsdx', 'vsd'].includes(ext)) {
         // Visio: import service parses directly to LS-IR
         const importResult = await this.importService.importFile(userId, fileBuffer, filename, mimetype);
-        if (!importResult.success || !importResult.lsd) {
+        if (!importResult.success) {
           throw new Error(importResult.error || 'Visio import failed');
         }
-        directLsd = importResult.lsd;
+        // Convert frontend nodes/edges to LsdDocument format
+        const nodes: Node[] = importResult.nodes.map((n, i) => ({
+          id: n.id || `n_${i}`,
+          type: n.type as NodeType,
+          x: n.position.x,
+          y: n.position.y,
+          width: n.width || 120,
+          height: n.height || 60,
+          label: n.data?.label || '',
+          style: n.data?.style || {},
+        }));
+        const edges: Edge[] = importResult.edges.map((e, i) => ({
+          id: e.id || `e_${i}`,
+          from: e.source,
+          to: e.target,
+          label: e.label,
+          style: {},
+        }));
+        directLsd = {
+          schemaVersion: '1.0',
+          meta: { id: `visio_${Date.now()}`, name: importResult.title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+          pages: [{ id: 'page-1', name: '页面 1', nodes, edges }],
+        };
         documentContent = `Visio 文件已解析为 ${importResult.nodeCount} 个节点，${importResult.edgeCount} 条边。如需进一步优化请告诉我。`;
         this.logger.log(`Visio imported: ${importResult.nodeCount} nodes, ${importResult.edgeCount} edges`);
       } else if (['mmd', 'mermaid'].includes(ext)) {

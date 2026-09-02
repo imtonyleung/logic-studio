@@ -35,9 +35,13 @@ export class ShareController {
       body.expires_in_days,
       body.password,
     );
+    // 动态构建分享 URL（基于请求 host）
+    const baseUrl = req.headers.host
+      ? `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}`
+      : `https://${process.env.APP_DOMAIN || 'localhost'}`;
     return {
       share_key: link.share_key,
-      share_url: `https://logic-studio.com/view/${link.share_key}`,
+      share_url: `${baseUrl}/view/${link.share_key}`,
       access_level: link.access_level,
       expires_at: link.expires_at,
     };

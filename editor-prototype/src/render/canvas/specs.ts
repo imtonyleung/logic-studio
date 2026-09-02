@@ -5,8 +5,15 @@
  * 由 CanvasStage 物化为 zrender 元素。可单测。
  */
 import type { ViewEdge, ViewNode } from '../../bridge/to-view';
-import type { LabelPosition, NodeStyle } from '../../model/types';
-import { polygonPoints, symbolDefForType } from '../symbols';
+import type { Lane, LabelPosition, NodeStyle, Phase } from '../../model/types';
+import type { ArrowheadType, EdgeLineType } from '../../model/types';
+import { polygonPoints, scaledSvgPath, symbolDefForType } from '../symbols';
+import { getPort, routeBezierPoints, routeOrthogonalPoints } from '../routing';
+import type { PortSide } from '../routing';
+import { sampleBezier } from '../geometry';
+import type { MeasureFn } from './text-measure';
+import { defaultMeasure } from './text-measure';
+import { computeSwimlaneLayout, LANE_HEADER_H, PHASE_H } from '../swimlane-layout';
 
 // ── 描述类型 ────────────────────────────────────────────────────────────────
 
@@ -23,11 +30,21 @@ export type ShapeSpec =
   | ({ kind: 'polygon'; points: [number, number][] } & StrokeSpec)
   | ({ kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number } & StrokeSpec)
   | ({ kind: 'polyline'; points: [number, number][] } & StrokeSpec)
+  | ({
+      kind: 'path';
+      /** 节点左上角（d 基于 0,0 基准，物化时平移） */
+      x: number;
+      y: number;
+      /** 自定义形状 path d（已从 viewBox 100 缩放到节点宽高） */
+      d: string;
+    } & StrokeSpec)
   | {
       kind: 'text';
       x: number;
       y: number;
       text: string;
+      /** 逐行文本（方案C），供 SVG tspan / Canvas 多行渲染 */
+      lines?: string[];
       fontSize: number;
       fill: string;
       fontWeight?: string;
@@ -59,6 +76,31 @@ export interface EdgeDraw {
   shapes: ShapeSpec[];
   /** 跨页边目标 pageId */
   targetPageId?: string;
+  /** 流动动画标记（CanvasStage 据此播放虚线动画） */
+  animated?: boolean;
+}
+
+/** 泳道背景描述（头部条 + 内容区底 + 序号前缀/EX 变体） */
+export interface LaneSpec {
+  laneId: string;
+  name: string;
+  order: number;
+  exception: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  headerHeight: number;
+}
+
+/** 阶段顶部带描述 */
+export interface PhaseSpec {
+  phaseId: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 // ── 样式解析 ────────────────────────────────────────────────────────────────
@@ -74,6 +116,8 @@ export interface ResolvedNodeStyle {
   fontFamily?: string;
   fontWeight?: string;
   textAlign: 'left' | 'center' | 'right';
+  textWrap?: boolean;
+  fontColor?: string;
 }
 
 const DEFAULT_NODE_STYLE: ResolvedNodeStyle = {
@@ -84,6 +128,8 @@ const DEFAULT_NODE_STYLE: ResolvedNodeStyle = {
   opacity: 1,
   fontSize: 13,
   textAlign: 'center',
+  textWrap: false,
+  fontColor: '#1f2733',
 };
 
 export function resolveNodeStyle(style: NodeStyle | undefined): ResolvedNodeStyle {
@@ -98,26 +144,105 @@ export function resolveNodeStyle(style: NodeStyle | undefined): ResolvedNodeStyl
     fontFamily: style?.fontFamily,
     fontWeight: style?.fontWeight,
     textAlign: style?.textAlign ?? DEFAULT_NODE_STYLE.textAlign,
+    textWrap: style?.textWrap ?? DEFAULT_NODE_STYLE.textWrap,
+    fontColor: style?.fontColor ?? DEFAULT_NODE_STYLE.fontColor,
   };
 }
 
 /** 超长文本按 maxWidth 截断（Canvas 无自动换行，LOD 下只显示单行） */
-function truncate(text: string, fontSize: number, maxWidth: number): string {
-  const approx = (s: string) => s.length * fontSize * 0.6;
-  if (approx(text) <= maxWidth) return text;
+function truncate(text: string, fontSize: number, maxWidth: number, measure?: MeasureFn): string {
+  const m = measure ?? defaultMeasure;
+  const w = m(text, fontSize);
+  if (w <= maxWidth) return text;
   let lo = 0;
   let hi = text.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (approx(text.slice(0, mid)) <= maxWidth) lo = mid;
+    if (m(text.slice(0, mid), fontSize) <= maxWidth) lo = mid;
     else hi = mid - 1;
   }
   return text.slice(0, Math.max(lo - 1, 1)) + '…';
 }
 
+/**
+ * 按最大宽度换行，返回多行文本（方案C单一实现）
+ * @param measure 可注入的测量器，默认 defaultMeasure（canvas 或估算表回退）
+ * @param maxLines 最大行数，超出截断加省略号
+ */
+function wrapText(
+  text: string,
+  fontSize: number,
+  maxWidth: number,
+  measure: MeasureFn = defaultMeasure,
+  maxLines?: number,
+): string[] {
+  const approx = (s: string) => measure(s, fontSize);
+  if (approx(text) <= maxWidth) return [text];
+  const lines: string[] = [];
+  let remaining = text;
+  while (remaining.length > 0) {
+    if (approx(remaining) <= maxWidth) {
+      lines.push(remaining);
+      break;
+    }
+    // 二分查找最大可容纳字符数
+    let lo = 1;
+    let hi = remaining.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (approx(remaining.slice(0, mid)) <= maxWidth) lo = mid;
+      else hi = mid - 1;
+    }
+    // 尽力在单词边界断行
+    let breakAt = lo;
+    for (let i = lo; i >= 1; i--) {
+      if (remaining[i] === ' ' || remaining[i] === '\n') {
+        breakAt = i;
+        break;
+      }
+    }
+    lines.push(remaining.slice(0, breakAt).trimEnd());
+    remaining = remaining.slice(breakAt).trimStart();
+
+    // 超出 maxLines 截断，最后一行加省略号
+    if (maxLines !== undefined && lines.length >= maxLines) {
+      const last = lines.pop()!;
+      lines.push(truncate(last, fontSize, maxWidth));
+      break;
+    }
+  }
+  return lines;
+}
+
+/** 计算多行文本的显示行数、最大宽度和总高度 */
+function measureTextLines(text: string, fontSize: number, lineHeight: number = 1.3, measure?: MeasureFn): {
+  lines: string[];
+  lineCount: number;
+  maxWidth: number;
+  totalHeight: number;
+} {
+  const lines = text.split('\n');
+  const lineCount = lines.length;
+  const m = measure ?? defaultMeasure;
+  let maxWidth = 0;
+  for (const line of lines) {
+    const w = m(line, fontSize);
+    if (w > maxWidth) maxWidth = w;
+  }
+  return {
+    lines,
+    lineCount,
+    maxWidth,
+    totalHeight: lineCount * fontSize * lineHeight,
+  };
+}
+
 // ── 节点 → 描述 ────────────────────────────────────────────────────────────
 
-export function nodeToSpecs(node: ViewNode): NodeDraw {
+export function nodeToSpecs(
+  node: ViewNode,
+  options?: { lod?: 'full' | 'low'; measure?: MeasureFn },
+): NodeDraw {
   const def = symbolDefForType(node.type);
   const { x, y } = node.position;
   const width = node.width;
@@ -141,6 +266,10 @@ export function nodeToSpecs(node: ViewNode): NodeDraw {
   } else if (def.geometry === 'polygon') {
     const pts = polygonPoints(def, w, h).map(([px, py]) => [x + px, y + py] as [number, number]);
     shape = { kind: 'polygon', points: pts, ...shapeStyle };
+  } else if (def.geometry === 'path' && def.svgPath) {
+    // 自定义形状：viewBox 100 缩放后物化为 zrender.Path
+    const d = scaledSvgPath(def, w, h) ?? '';
+    shape = { kind: 'path', x, y, d, ...shapeStyle };
   } else if (node.type === 'predefinedProcess') {
     // 子流程符号：矩形 + 内部两条竖线
     const lines = 2;
@@ -152,7 +281,7 @@ export function nodeToSpecs(node: ViewNode): NodeDraw {
     shape = { kind: 'rect', x, y, width: w, height: h, r, ...shapeStyle };
   }
 
-  const label = buildLabel(node, def.labelPosition, w, h, style);
+  const label = buildLabel(node, def.labelPosition, w, h, style, options);
   return { nodeId: node.id, shapes: [shape], label };
 }
 
@@ -162,17 +291,84 @@ function buildLabel(
   w: number,
   h: number,
   style: ResolvedNodeStyle,
+  options?: { lod?: 'full' | 'low'; measure?: MeasureFn },
 ): ShapeSpec | null {
   const text = (node.data?.label ?? '').trim();
   if (!text) return null;
   const { x, y } = node.position;
   const padding = 6;
   const maxWidth = Math.max(w - padding * 2, 20);
-  const truncated = truncate(text, style.fontSize, maxWidth);
+  const lineHeight = 1.3;
+  const measure = options?.measure ?? defaultMeasure;
 
+  // LOD：缩放 <0.5 时跳过拆行，直接单行省略（复用现有 truncate）
+  if (options?.lod === 'low') {
+    const displayText = truncate(text, style.fontSize, maxWidth, measure);
+    return {
+      kind: 'text',
+      x: x + w / 2,
+      y: y + h / 2,
+      text: displayText,
+      fontSize: style.fontSize,
+      fill: style.fontColor ?? '#1f2733',
+      fontWeight: style.fontWeight,
+      fontFamily: style.fontFamily,
+      align: style.textAlign,
+      baseline: 'middle' as const,
+      maxWidth,
+    };
+  }
+
+  // 文本适配：自动换行 → 收缩 → 省略号
+  let displayText: string;
+  let lines: string[];
+  let fontSize = style.fontSize;
+
+  if (style.textWrap) {
+    // 尝试换行
+    lines = wrapText(text, fontSize, maxWidth, measure);
+    // 判断是否超高
+    const totalHeight = lines.length * fontSize * lineHeight;
+    // 允许使用节点高度的 80% 作为文本区
+    const maxTextHeight = Math.max(h - padding * 2, fontSize * lineHeight);
+
+    if (totalHeight > maxTextHeight && fontSize > 8) {
+      // 收缩字号尝试（≤5 次迭代，方案C约束）
+      let shrunkFontSize = fontSize;
+      let shrunkLines: string[] | null = null;
+      const shrinkSteps = [fontSize - 2, fontSize - 4, fontSize - 6, fontSize - 8, 8];
+      for (const fs of shrinkSteps) {
+        if (fs <= 0) break;
+        const candidate = wrapText(text, fs, maxWidth, measure);
+        const cl = candidate.length * fs * lineHeight;
+        if (cl <= maxTextHeight) {
+          shrunkFontSize = fs;
+          shrunkLines = candidate;
+          break;
+        }
+      }
+      if (shrunkLines) {
+        fontSize = shrunkFontSize;
+        lines = shrunkLines;
+        displayText = lines.join('\n');
+      } else {
+        // 收缩也放不下 → 单行省略号
+        displayText = truncate(text, fontSize, maxWidth, measure);
+        lines = [displayText];
+      }
+    } else {
+      displayText = lines.join('\n');
+    }
+  } else {
+    displayText = truncate(text, fontSize, maxWidth, measure);
+    lines = [displayText];
+  }
+
+  // 计算居中位置
   let cx = x + w / 2;
   let cy = y + h / 2;
   let baseline: 'top' | 'middle' | 'bottom' = 'middle';
+
   if (labelPosition === 'top') {
     cy = y + padding;
     baseline = 'top';
@@ -185,13 +381,19 @@ function buildLabel(
     cx = x + w - padding;
   }
 
+  // 多行文本垂直居中
+  if (lines.length > 1 && baseline === 'middle') {
+    cy = y + h / 2 - ((lines.length - 1) * fontSize * lineHeight) / 2;
+  }
+
   return {
     kind: 'text',
     x: cx,
     y: cy,
-    text: truncated,
-    fontSize: style.fontSize,
-    fill: style.strokeColor,
+    text: displayText,
+    lines,
+    fontSize,
+    fill: style.fontColor ?? '#1f2733',
     fontWeight: style.fontWeight,
     fontFamily: style.fontFamily,
     align: style.textAlign,
@@ -211,38 +413,134 @@ function nodeCenter(node: ViewNode): Point {
   return { x: node.position.x + (node.width ?? 0) / 2, y: node.position.y + (node.height ?? 0) / 2 };
 }
 
-/** 从 source 中心到 target 中心的直线 + 箭头（正交路由由 M1-6 elkjs 接管） */
+/** 从 source 端口/中心 到 target 端口/中心，支持三种布线 + 6 种箭头 + 动画标记 */
 export function edgeToSpecs(edge: ViewEdge, nodeById: Map<string, ViewNode>): EdgeDraw | null {
   const source = nodeById.get(edge.source);
   const target = nodeById.get(edge.target);
   if (!source || !target) return null;
 
-  const s = nodeCenter(source);
-  const t = nodeCenter(target);
   const stroke = (edge.style?.stroke as string | undefined) ?? '#64748b';
   const lineWidth = Number(edge.style?.strokeWidth ?? 2);
   const dashArray = (edge.style?.strokeDasharray as string | undefined) ?? undefined;
-
-  const angle = Math.atan2(t.y - s.y, t.x - s.x);
-  const arrowLen = 9 + lineWidth;
-  const arrowHalf = 4 + lineWidth / 2;
-  const perp = Math.PI / 2;
-  const p1: [number, number] = [
-    t.x - arrowLen * Math.cos(angle) + arrowHalf * Math.sin(perp - angle),
-    t.y - arrowLen * Math.sin(angle) - arrowHalf * Math.cos(perp - angle),
-  ];
-  const p2: [number, number] = [
-    t.x - arrowLen * Math.cos(angle) - arrowHalf * Math.sin(perp - angle),
-    t.y - arrowLen * Math.sin(angle) + arrowHalf * Math.cos(perp - angle),
-  ];
-
   const crossPage = edge.data?.crossPage === true;
   const targetPageId = edge.data?.targetPageId as string | undefined;
+  const animated = edge.animated === true || edge.data?.lsdAnimated === true;
+  const arrowhead: ArrowheadType =
+    (edge.data?.lsdArrowhead as ArrowheadType | undefined) ?? 'classic';
+  // 默认正交布线：横竖对齐的节点自然连成直线，错位节点自动折线（Archify 风格，杜绝斜连/曲线连）
+  const lineType: EdgeLineType = (edge.data?.lsdLineType as EdgeLineType | undefined) ?? 'orthogonal';
+
+  // 端口解析：sourceHandle/targetHandle 直接携带 side（如 'right'/'source-right'）；
+  // 兼容 fromPort/toPort（经 data.lsdFromPort/lsdToPort 透传）
+  const srcSide = resolveSide(edge.sourceHandle ?? (edge.data?.lsdFromPort as string | undefined));
+  const tgtSide = resolveSide(edge.targetHandle ?? (edge.data?.lsdToPort as string | undefined));
+  const s = srcSide ? getPort(source, srcSide) : nodeCenter(source);
+  const t = tgtSide ? getPort(target, tgtSide) : nodeCenter(target);
+
+  // 路由（bezier 采样为多段折线逼近）
+  let points: [number, number][];
+  if (lineType === 'orthogonal') {
+    // 避障：其余节点作为障碍，绕开中间节点（根治 edge-node-intersect）
+    const obstacles = Array.from(nodeById.values())
+      .filter((n) => n.id !== source.id && n.id !== target.id)
+      .map((n) => ({ x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 }));
+    points = routeOrthogonalPoints([s.x, s.y], [t.x, t.y], { obstacles });
+  } else if (lineType === 'bezier') {
+    points = sampleBezier(routeBezierPoints([s.x, s.y], [t.x, t.y]));
+  } else {
+    points = [[s.x, s.y], [t.x, t.y]];
+  }
+
   const shapes: ShapeSpec[] = [
-    { kind: 'polyline', points: [[s.x, s.y], [t.x, t.y]], stroke, lineWidth, dashArray: crossPage ? '6,4' : dashArray },
-    { kind: 'polygon', points: [[t.x, t.y], p1, p2], fill: stroke },
+    {
+      kind: 'polyline',
+      points,
+      stroke,
+      lineWidth,
+      dashArray: animated ? '8,6' : crossPage ? '6,4' : dashArray,
+    },
   ];
-  return { edgeId: edge.id, shapes, targetPageId };
+
+  if (arrowhead !== 'none') {
+    const arrow = buildArrowhead(arrowhead, points, stroke, lineWidth);
+    if (arrow) shapes.push(...arrow);
+  }
+
+  return { edgeId: edge.id, shapes, targetPageId, animated };
+}
+
+/** 从 handle/port id 解析端口方向（'right' / 'source-right' / 'target-bottom'） */
+function resolveSide(handle: string | undefined): PortSide | null {
+  if (!handle) return null;
+  const side = handle.replace(/^(source|target)-/, '') as PortSide;
+  return (['top', 'bottom', 'left', 'right'] as PortSide[]).includes(side) ? side : null;
+}
+
+/** 按箭头类型生成尾部形状（base 为末端点，方向取自最后一段） */
+function buildArrowhead(
+  arrowhead: ArrowheadType,
+  points: [number, number][],
+  stroke: string,
+  lineWidth: number,
+): ShapeSpec[] {
+  const last = points[points.length - 1];
+  const prev = points[points.length - 2] ?? last;
+  let dx = last[0] - prev[0];
+  let dy = last[1] - prev[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [];
+  dx /= len;
+  dy /= len;
+  const vx = -dy;
+  const vy = dx;
+
+  const arrowLen = 9 + lineWidth;
+  const arrowHalf = 4 + lineWidth / 2;
+
+  const base: [number, number] = [last[0], last[1]];
+  const wing1: [number, number] = [
+    last[0] - arrowLen * dx + arrowHalf * vx,
+    last[1] - arrowLen * dy + arrowHalf * vy,
+  ];
+  const wing2: [number, number] = [
+    last[0] - arrowLen * dx - arrowHalf * vx,
+    last[1] - arrowLen * dy - arrowHalf * vy,
+  ];
+
+  switch (arrowhead) {
+    case 'classic':
+      // 开放 V 形
+      return [{ kind: 'polyline', points: [wing1, base, wing2], stroke, lineWidth }];
+    case 'triangle':
+    case 'block':
+      return [{ kind: 'polygon', points: [base, wing1, wing2], fill: stroke }];
+    case 'diamond':
+      return [
+        {
+          kind: 'polygon',
+          points: [
+            base,
+            wing1,
+            [last[0] - arrowLen * 2 * dx, last[1] - arrowLen * 2 * dy],
+            wing2,
+          ],
+          fill: stroke,
+        },
+      ];
+    case 'circle':
+      return [
+        {
+          kind: 'ellipse',
+          cx: last[0] - arrowLen * 0.5 * dx,
+          cy: last[1] - arrowLen * 0.5 * dy,
+          rx: arrowLen * 0.55,
+          ry: arrowLen * 0.55,
+          fill: stroke,
+        },
+      ];
+    default:
+      return [];
+  }
 }
 
 // ── 整页描述 ───────────────────────────────────────────────────────────────
@@ -250,12 +548,46 @@ export function edgeToSpecs(edge: ViewEdge, nodeById: Map<string, ViewNode>): Ed
 export interface PageDraw {
   nodes: NodeDraw[];
   edges: EdgeDraw[];
+  lanes: LaneSpec[];
+  phases: PhaseSpec[];
 }
 
-export function pageToSpecs(nodes: ViewNode[], edges: ViewEdge[]): PageDraw {
+export function pageToSpecs(nodes: ViewNode[], edges: ViewEdge[], lanes?: Lane[], phases?: Phase[]): PageDraw {
   const nodeById = new Map<string, ViewNode>(nodes.map((n) => [n.id, n]));
+  const laneSpecs: LaneSpec[] = [];
+  const phaseSpecs: PhaseSpec[] = [];
+
+  const layout = computeSwimlaneLayout(nodes, lanes ?? [], phases ?? []);
+  if (layout) {
+    for (const lane of layout.lanes) {
+      laneSpecs.push({
+        laneId: lane.id,
+        name: lane.name,
+        order: lane.order,
+        exception: lane.exception,
+        x: lane.rect.x,
+        y: lane.rect.y,
+        width: lane.rect.width,
+        height: lane.rect.height,
+        headerHeight: LANE_HEADER_H,
+      });
+    }
+    for (const phase of layout.phases) {
+      phaseSpecs.push({
+        phaseId: phase.id,
+        name: phase.name,
+        x: phase.rect.x,
+        y: phase.rect.y,
+        width: phase.rect.width,
+        height: phase.rect.height,
+      });
+    }
+  }
+
   return {
     nodes: nodes.map((n) => nodeToSpecs(n)),
     edges: edges.map((e) => edgeToSpecs(e, nodeById)).filter((e): e is EdgeDraw => e !== null),
+    lanes: laneSpecs,
+    phases: phaseSpecs,
   };
 }

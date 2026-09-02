@@ -1,135 +1,151 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api } from '../api';
 
-interface Props {
-  documentId: string;
-  userId: string;
-  username: string;
-  onLockAcquired?: (locked: boolean, lockInfo?: any) => void;
-  onLockReleased?: () => void;
+interface UseLockManagerResult {
+  isReadOnly: boolean;
+  lockInfo: any;
+  lockError: string | null;
+  hasLock: boolean;
 }
 
-export function LockManager({ documentId, userId, username, onLockAcquired, onLockReleased }: Props) {
+/**
+ * useLockManager — 排他锁完整生命周期管理
+ *
+ * mount → checkStatus → acquire → heartbeat(30s) → unmount → release
+ * refreshSignal：外部信号（如 WS 实时事件）变化时重新检查锁状态。
+ */
+export function useLockManager(
+  documentId: string,
+  userId: string,
+  _username: string,
+  refreshSignal = 0,
+): UseLockManagerResult {
+  const [isReadOnly, setIsReadOnly] = useState(false);
   const [lockInfo, setLockInfo] = useState<any>(null);
-  const [isLocked, setIsLocked] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
+  const [hasLock, setHasLock] = useState(false);
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const hasLockRef = useRef(false);
 
-  // 加载锁状态
-  const loadLockStatus = async () => {
-    try {
-      const status = await api.lock.getStatus(documentId);
-      const locked = status.locked && status.userId !== userId;
-      setIsLocked(locked);
-      setLockInfo(status);
-      onLockAcquired?.(locked, status);
-    } catch {
-      setIsLocked(false);
-      setLockInfo(null);
+  const stopHeartbeat = () => {
+    if (heartbeatRef.current) {
+      clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
     }
   };
 
-  // 尝试获取锁
-  const acquireLock = async () => {
-    try {
-      const result = await api.lock.acquire(documentId);
-      if (result.acquired || !result.lock?.locked) {
-        setIsLocked(false);
-        setLockInfo(null);
-        onLockAcquired?.(false, null);
-        return true;
-      } else {
-        setIsLocked(true);
-        setLockInfo(result.lock);
-        onLockAcquired?.(true, result.lock);
-        return false;
+  const startHeartbeat = () => {
+    stopHeartbeat();
+    heartbeatRef.current = setInterval(async () => {
+      try {
+        const result = await api.lock.heartbeat(documentId);
+        if (!result.extended) {
+          hasLockRef.current = false;
+          setHasLock(false);
+          setIsReadOnly(true);
+        }
+      } catch {
+        // 心跳失败（服务端异常或锁已过期）→ 降级为只读
+        hasLockRef.current = false;
+        setHasLock(false);
+        setIsReadOnly(true);
       }
-    } catch (e: any) {
-      if (e.message?.includes('CONFLICT')) {
-        setLockError('文档正被其他用户编辑');
-        return false;
-      }
-      setLockError('获取锁失败');
-      return false;
-    }
+    }, 30000);
   };
 
-  // 释放锁
-  const releaseLock = async () => {
-    try {
-      await api.lock.release(documentId);
-      setIsLocked(false);
-      setLockInfo(null);
-      onLockReleased?.();
-    } catch {
-      // ignore
-    }
-  };
-
-  // 心跳续期
-  const heartbeat = async () => {
-    if (!isLocked) return;
-    try {
-      const result = await api.lock.heartbeat(documentId);
-      if (result.extended) {
-        setLockInfo((prev: any) => prev && prev.ttlSeconds !== undefined ? { ...prev, ttlSeconds: result.ttlSeconds } : prev);
-      }
-    } catch {
-      setIsLocked(false);
-    }
-  };
-
-  // 初始化
   useEffect(() => {
     let cancelled = false;
-    
+
     async function init() {
-      await loadLockStatus();
-      if (!cancelled) {
-        const success = await acquireLock();
-        if (success) {
-          heartbeatRef.current = setInterval(heartbeat, 30000);
+      // 1. 查锁状态
+      try {
+        const status = await api.lock.getStatus(documentId);
+        if (status.locked && status.userId !== userId) {
+          if (!cancelled) {
+            setIsReadOnly(true);
+            setLockInfo(status);
+          }
+          return; // 别人锁了，不再尝试 acquire
+        }
+      } catch {
+        // 查锁失败，继续尝试 acquire
+      }
+
+      // 2. 获取锁
+      try {
+        const result = await api.lock.acquire(documentId);
+        if (result.acquired || !result.lock?.locked) {
+          if (!cancelled) {
+            setHasLock(true);
+            hasLockRef.current = true;
+            setIsReadOnly(false);
+            setLockInfo(null);
+            startHeartbeat();
+          }
+        } else {
+          if (!cancelled) {
+            setIsReadOnly(true);
+            setLockInfo(result.lock);
+          }
+        }
+      } catch (e: any) {
+        if (!cancelled) {
+          setLockError(e.message?.includes('CONFLICT') ? '文档正被其他用户编辑' : '获取锁失败');
+          setIsReadOnly(true);
         }
       }
     }
-    
+
     init();
 
-    pollRef.current = setInterval(async () => {
-      if (!cancelled) {
-        await loadLockStatus();
+    // 兜底轮询（10s 检查一次，防止窗口期漏掉）
+    const pollInterval = setInterval(async () => {
+      try {
+        const status = await api.lock.getStatus(documentId);
+        if (!cancelled) {
+          if (status.locked && status.userId !== userId) {
+            hasLockRef.current = false;
+            setHasLock(false);
+            setIsReadOnly(true);
+            setLockInfo(status);
+          }
+        }
+      } catch {
+        // ignore
       }
     }, 10000);
 
     return () => {
       cancelled = true;
-      if (heartbeatRef.current) clearInterval(heartbeatRef.current);
-      if (pollRef.current) clearInterval(pollRef.current);
-      releaseLock().catch(console.error);
+      stopHeartbeat();
+      clearInterval(pollInterval);
+      if (hasLockRef.current) {
+        api.lock.release(documentId).catch(() => {});
+      }
     };
-  }, [documentId, userId]);
+  }, [documentId, userId, refreshSignal]);
 
-  return { isLocked, lockInfo, lockError, acquireLock, releaseLock };
+  return { isReadOnly, lockInfo, lockError, hasLock };
 }
 
-// ── Lock Banner 组件 ───────────────────────────────────────────────────────────
-export function LockBanner({ documentId, userId, username }: Props) {
-  const [lockState, setLockState] = useState<{ isLocked: boolean; lockInfo: any }>({
-    isLocked: false,
-    lockInfo: null,
-  });
-  const { isLocked, lockInfo } = lockState;
-  
-  if (!isLocked || !lockInfo) return null;
+// ── LockBanner 组件 ──────────────────────────────────────────────────────
+
+interface LockBannerProps {
+  isReadOnly: boolean;
+  lockedBy?: string;
+  ttlSeconds?: number;
+}
+
+export function LockBanner({ isReadOnly, lockedBy, ttlSeconds }: LockBannerProps) {
+  if (!isReadOnly || !lockedBy) return null;
 
   return (
     <div style={styles.banner}>
       <span style={styles.icon}>🔒</span>
       <span style={styles.text}>
-        <strong>{lockInfo.username || lockInfo.userId}</strong> 正在编辑此文档
-        {lockInfo.ttlSeconds && (
-          <span style={styles.ttl}> · 锁剩余 {Math.ceil(lockInfo.ttlSeconds)}s</span>
+        <strong>{lockedBy}</strong> 正在编辑此文档
+        {ttlSeconds !== undefined && (
+          <span style={styles.ttl}> · 锁剩余 {Math.ceil(ttlSeconds)}s</span>
         )}
       </span>
       <span style={styles.warning}>只读模式</span>

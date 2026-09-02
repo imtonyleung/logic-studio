@@ -5,33 +5,112 @@
  * 以及边的吸附、标签位置计算。
  */
 import type { ViewEdge, ViewNode } from '../bridge/to-view';
+import { routeWithObstacles } from './geometry';
+import type { Rect } from './geometry';
 
-/** 正交路由：计算直角折线路径 */
+export type PortSide = 'top' | 'bottom' | 'left' | 'right';
+
+export interface PortPosition {
+  side: PortSide;
+  x: number;
+ y: number;
+}
+
+/** 获取节点指定侧端口位置 */
+export function getPort(node: ViewNode, side: PortSide): { x: number; y: number } {
+  const { position: { x, y }, width, height } = node;
+  switch (side) {
+    case 'top':
+      return { x: x + (width ?? 140) / 2, y };
+    case 'bottom':
+      return { x: x + (width ?? 140) / 2, y: y + (height ?? 60) };
+    case 'left':
+      return { x, y: y + (height ?? 60) / 2 };
+    case 'right':
+      return { x: x + (width ?? 140), y: y + (height ?? 60) / 2 };
+  }
+}
+
+/** 获取节点 4 个方向端口（供锚点渲染） */
+export function getPorts(node: ViewNode): PortPosition[] {
+  return (['top', 'bottom', 'left', 'right'] as const).map((side) => ({
+    side,
+    ...getPort(node, side),
+  }));
+}
+
+/** 去除相邻重复点（完全对齐时末段可能零长度，需合并为直线） */
+function dedupePoints(points: [number, number][]): [number, number][] {
+  return points.filter(
+    (p, i) => i === 0 || p[0] !== points[i - 1][0] || p[1] !== points[i - 1][1],
+  );
+}
+
+/** 正交路由（坐标级）：返回直角折线路径点。传入 obstacles 时自动避障绕行 */
+export function routeOrthogonalPoints(
+  from: [number, number],
+  to: [number, number],
+  options?: { step?: number; obstacles?: Rect[] },
+): [number, number][] {
+  const { step = 20, obstacles } = options ?? {};
+
+  // 避障模式：直接路径穿过中间节点时绕行（根治 edge-node-intersect）
+  if (obstacles && obstacles.length > 0) {
+    const path = routeWithObstacles(
+      { x: from[0], y: from[1] },
+      { x: to[0], y: to[1] },
+      obstacles,
+      { step },
+    );
+    return dedupePoints(path.map((p) => [p.x, p.y]));
+  }
+
+  const points: [number, number][] = [[from[0], from[1]]];
+  const midX = (from[0] + to[0]) / 2;
+
+  if (Math.abs(from[1] - to[1]) < step * 2) {
+    points.push([to[0], from[1]]);
+  } else {
+    points.push([midX, from[1]]);
+    points.push([midX, to[1]]);
+  }
+  points.push([to[0], to[1]]);
+  return dedupePoints(points);
+}
+
+/** 贝塞尔路由（坐标级）：返回 [起, 控1, 控2, 止] 四控制点 */
+export function routeBezierPoints(
+  from: [number, number],
+  to: [number, number],
+  options?: { offset?: number },
+): [number, number][] {
+  const dx = Math.abs(from[0] - to[0]);
+  const dy = Math.abs(from[1] - to[1]);
+  const offset = options?.offset ?? Math.max(dx * 0.5, dy * 0.3, 50);
+  return [
+    [from[0], from[1]],
+    [from[0] + offset, from[1]],
+    [to[0] - offset, to[1]],
+    [to[0], to[1]],
+  ];
+}
+
+/** 正交路由（节点级）：计算直角折线路径。obstacles 为需绕行的中间节点矩形 */
 export function routeOrthogonal(
   source: ViewNode,
   target: ViewNode,
   edge: ViewEdge,
-  options?: { padding?: number; step?: number },
+  options?: { padding?: number; step?: number; obstacles?: Rect[] },
 ): { points: [number, number][]; labelPos?: { x: number; y: number } } {
-  const { padding = 20, step = 20 } = options ?? {};
+  const { padding = 20, step = 20, obstacles } = options ?? {};
 
   const srcPort = getPort(source, 'right');
   const tgtPort = getPort(target, 'left');
 
-  const points: [number, number][] = [];
-  points.push([srcPort.x, srcPort.y]);
+  const points = routeOrthogonalPoints([srcPort.x, srcPort.y], [tgtPort.x, tgtPort.y], { step, obstacles });
 
   const midX = (srcPort.x + tgtPort.x) / 2;
   const midY = (srcPort.y + tgtPort.y) / 2;
-
-  if (Math.abs(srcPort.y - tgtPort.y) < step * 2) {
-    points.push([tgtPort.x, srcPort.y]);
-  } else {
-    points.push([midX, srcPort.y]);
-    points.push([midX, tgtPort.y]);
-  }
-
-  points.push([tgtPort.x, tgtPort.y]);
 
   const labelPos = {
     x: points[1]?.[0] ?? midX,
@@ -49,43 +128,14 @@ export function routeAuto(
 ): { points: [number, number][]; labelPos?: { x: number; y: number } } {
   const srcPort = getPort(source, 'right');
   const tgtPort = getPort(target, 'left');
-
-  const dx = Math.abs(srcPort.x - tgtPort.x);
-  const dy = Math.abs(srcPort.y - tgtPort.y);
-  const offset = Math.max(dx * 0.5, dy * 0.3, 50);
-
-  const cp1x = srcPort.x + offset;
-  const cp1y = srcPort.y;
-  const cp2x = tgtPort.x - offset;
-  const cp2y = tgtPort.y;
-
+  const points = routeBezierPoints([srcPort.x, srcPort.y], [tgtPort.x, tgtPort.y]);
   return {
-    points: [
-      [srcPort.x, srcPort.y],
-      [cp1x, cp1y],
-      [cp2x, cp2y],
-      [tgtPort.x, tgtPort.y],
-    ],
+    points,
     labelPos: {
       x: (srcPort.x + tgtPort.x) / 2,
       y: (srcPort.y + tgtPort.y) / 2,
     },
   };
-}
-
-/** 获取节点端口位置 */
-function getPort(node: ViewNode, side: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
-  const { position: { x, y }, width, height } = node;
-  switch (side) {
-    case 'top':
-      return { x: x + (width ?? 140) / 2, y };
-    case 'bottom':
-      return { x: x + (width ?? 140) / 2, y: y + (height ?? 60) };
-    case 'left':
-      return { x, y: y + (height ?? 60) / 2 };
-    case 'right':
-      return { x: x + (width ?? 140), y: y + (height ?? 60) / 2 };
-  }
 }
 
 /** 边吸附：检测端口是否已指定 */

@@ -53,18 +53,53 @@ describe('canvas/specs 节点描述', () => {
     expect(draw.label).toBeNull();
   });
 
-  it('超长文本被截断', () => {
-    const draw = nodeToSpecs(makeNode({ data: { label: '这是一个非常非常非常非常长的节点标签文字内容', style: {} } }));
+  it('超长文本被截断（注入 fake measurer 保证确定性）', () => {
+    const fakeMeasure = (_text: string, _fs: number) => _text.length * 10;
+    const draw = nodeToSpecs(
+      makeNode({ data: { label: '这是一个非常非常非常非常长的节点标签文字内容', style: {} } }),
+      { measure: fakeMeasure },
+    );
     const label = draw.label;
     if (label && label.kind === 'text') {
-      expect(label.text.length).toBeLessThan(20);
+      expect(label.text.length).toBeLessThan(18);
+      expect(label.text.endsWith('…')).toBe(true);
+    }
+  });
+
+  it('多行文本输出 lines[]（方案C）', () => {
+    const fakeMeasure = (_text: string, _fs: number) => _text.length * 10;
+    const draw = nodeToSpecs(
+      makeNode({ data: { label: '第一行 第二行 第三行 第四行', style: { textWrap: true } } }),
+      { measure: fakeMeasure },
+    );
+    const label = draw.label;
+    if (label && label.kind === 'text') {
+      expect(label.lines).toBeDefined();
+      if (label.lines) {
+        expect(label.lines.length).toBeGreaterThanOrEqual(2);
+        expect(label.lines.join('\n')).toBe(label.text);
+      }
+    }
+  });
+
+  it('LOD low 模式跳过拆行，直接单行省略', () => {
+    const fakeMeasure = (_text: string, _fs: number) => _text.length * 10;
+    const draw = nodeToSpecs(
+      makeNode({ data: { label: '这是一段很长的文本应该被截断成单行', style: { textWrap: true } } }),
+      { lod: 'low', measure: fakeMeasure },
+    );
+    const label = draw.label;
+    if (label && label.kind === 'text') {
+      // LOD 下不拆行，lines 不存在或仅 1 行
+      expect(label.lines).toBeUndefined();
+      // 单行，以省略号结尾
       expect(label.text.endsWith('…')).toBe(true);
     }
   });
 });
 
 describe('canvas/specs 边描述', () => {
-  it('连接 source/target 中心并生成箭头', () => {
+  it('连接 source/target 中心并生成箭头（默认 classic → 开放折线）', () => {
     const nodeById = new Map<string, ViewNode>([
       ['a', makeNode({ id: 'a', position: { x: 0, y: 0 }, width: 100, height: 40 })],
       ['b', makeNode({ id: 'b', position: { x: 200, y: 0 }, width: 100, height: 40 })],
@@ -73,7 +108,7 @@ describe('canvas/specs 边描述', () => {
     const draw = edgeToSpecs(edge, nodeById);
     expect(draw).not.toBeNull();
     expect(draw?.shapes[0].kind).toBe('polyline');
-    expect(draw?.shapes[1].kind).toBe('polygon');
+    expect(draw?.shapes[1].kind).toBe('polyline');
   });
 
   it('缺少端点时返回 null', () => {

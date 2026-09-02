@@ -54,12 +54,20 @@ function shapeToSVG(s: ShapeSpec): string {
       return `<polyline points="${pointStr}"${common} fill="none"/>`;
     }
 
+    case 'path': {
+      const d = (s as any).d as string;
+      if (!d) return '';
+      return `<path d="${d}" transform="translate(${(s as any).x ?? 0} ${(s as any).y ?? 0})"${common}/>`;
+    }
+
     case 'text': {
       const sx = s as any;
       const text = sx.text || '';
       const fontSize = sx.fontSize || 12;
       const anchor = sx.anchor || 'middle';
       const baseLine = sx.baseline || 'middle';
+      const lines = sx.lines ?? (text.includes('\n') ? text.split('\n') : [text]);
+      const lineHeight = fontSize * 1.3;
       let x = sx.x;
       let y = sx.y;
       // 根据 anchor/baseline 微调
@@ -68,7 +76,14 @@ function shapeToSVG(s: ShapeSpec): string {
       if (baseLine === 'top') y += fontSize * 0.35;
       else if (baseLine === 'bottom') y -= fontSize * 0.35;
       const style = `font-size:${fontSize}px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;fill:${fill};text-anchor:${anchor};dominant-baseline:${baseLine};`;
-      return `<text x="${x}" y="${y}" style="${style}">${escapeXML(text)}</text>`;
+      const tspans = lines
+        .map((line: string, i: number) =>
+          i === 0
+            ? `<tspan x="${x}" dy="0">${escapeXML(line)}</tspan>`
+            : `<tspan x="${x}" dy="${lineHeight}">${escapeXML(line)}</tspan>`,
+        )
+        .join('');
+      return `<text x="${x}" y="${y}" style="${style}">${tspans}</text>`;
     }
 
     case 'subprocess': {

@@ -2,12 +2,13 @@
  * ThemeSelector · 主题选择器
  *
  * 在深色/浅色两套预设主题间切换（data-theme 属性机制）。
+ * 自动监听 DOM data-theme 变化，确保 UI 状态与实际主题同步。
  */
-import React from 'react';
-import { THEME_MODES, getThemeMode, toggleTheme } from '../utils/theme';
+import React, { useEffect, useRef } from 'react';
+import { THEME_MODES, getThemeMode, toggleTheme, type ThemeMode } from '../utils/theme';
 
 interface Props {
-  onThemeChange?: (mode: 'dark' | 'light') => void;
+  onThemeChange?: (mode: ThemeMode) => void;
 }
 
 const MODE_LABEL: Record<string, string> = {
@@ -16,10 +17,27 @@ const MODE_LABEL: Record<string, string> = {
 };
 
 export function ThemeSelector({ onThemeChange }: Props) {
-  const active = getThemeMode();
+  const [active, setActive] = React.useState<ThemeMode>(getThemeMode);
+  const lastKnownModeRef = useRef<ThemeMode>(active);
 
-  const handleSelect = (mode: 'dark' | 'light') => {
+  // 监听 DOM data-theme 变化，确保 UI 与实际主题同步
+  useEffect(() => {
+    const html = document.documentElement;
+    const observer = new MutationObserver(() => {
+      const current = html.getAttribute('data-theme') as ThemeMode | null;
+      if (current && current !== lastKnownModeRef.current) {
+        lastKnownModeRef.current = current;
+        setActive(current);
+      }
+    });
+    observer.observe(html, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+
+  const handleSelect = (mode: ThemeMode) => {
     toggleTheme(mode);
+    lastKnownModeRef.current = mode;
+    setActive(mode);
     onThemeChange?.(mode);
   };
 

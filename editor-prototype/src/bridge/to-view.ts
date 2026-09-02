@@ -62,12 +62,25 @@ export function pageToView(page: Page): ViewModel {
       sourceData: n.data,
       collapsed: n.collapsed,
       children: n.children ?? [],
+      lane: n.lane,
+      col: n.col,
     },
   }));
 
   const edges: ViewEdge[] = page.edges.map((e: Edge) => {
     const color = e.style.strokeColor ?? '#64748b';
     const marker = toMarker(e.style.arrowhead ?? 'classic', color);
+    const data: Record<string, unknown> = {};
+    if (e.type) data.lsdEdgeType = e.type;
+    if (e.targetPageId) {
+      data.targetPageId = e.targetPageId;
+      data.crossPage = true;
+    }
+    if (e.lineType) data.lsdLineType = e.lineType;
+    if (e.style.arrowhead) data.lsdArrowhead = e.style.arrowhead;
+    if (e.animated) data.lsdAnimated = true;
+    if (e.fromPort) data.lsdFromPort = e.fromPort;
+    if (e.toPort) data.lsdToPort = e.toPort;
     return {
       id: e.id,
       source: e.from,
@@ -79,8 +92,7 @@ export function pageToView(page: Page): ViewModel {
       style: edgeFlowStyle(e.style),
       zIndex: e.order ?? 0,
       ...(e.animated ? { animated: true } : {}),
-      ...(e.type ? { data: { lsdEdgeType: e.type } } : {}),
-      ...(e.targetPageId ? { data: { targetPageId: e.targetPageId, crossPage: true } } : {}),
+      data,
     };
   });
 

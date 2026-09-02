@@ -5,9 +5,9 @@
  * SVG 主渲染（React Flow 节点）与 Canvas 大图模式（zrender）共用同一份几何描述，避免视觉漂移。
  * 未知类型回退为矩形，保证任意数据可渲染。
  */
-import type { LabelPosition, NodeStyle, NodeType } from '../model/types';
+import type { LabelPosition, NodeStyle } from '../model/types';
 
-export type SymbolGeometry = 'rect' | 'ellipse' | 'polygon';
+export type SymbolGeometry = 'rect' | 'ellipse' | 'polygon' | 'path';
 
 export interface AnchorPoint {
   /** 归一化位置 0~1（相对节点宽/高） */
@@ -18,10 +18,12 @@ export interface AnchorPoint {
 }
 
 export interface SymbolDef {
-  type: NodeType;
+  type: string;
   geometry: SymbolGeometry;
   /** polygon 顶点（归一化 0~1） */
   points?: readonly (readonly [number, number])[];
+  /** path 几何：SVG path d，基于 viewBox 0 0 100 100（物化时缩放至节点尺寸） */
+  svgPath?: string;
   /** rect 圆角比例 0~1（相对 min(w,h)），1 表示胶囊 */
   radiusRatio?: number;
   /** 默认尺寸 */
@@ -52,7 +54,7 @@ const FOUR_WAY_ANCHORS: readonly AnchorPoint[] = [
 ];
 
 function def(
-  type: NodeType,
+  type: string,
   geometry: SymbolGeometry,
   opts: Partial<Pick<SymbolDef, 'points' | 'radiusRatio' | 'labelPosition' | 'defaultStyle' | 'anchors'>> &
     Pick<SymbolDef, 'defaultWidth' | 'defaultHeight'>,
@@ -138,12 +140,83 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
   def('image', 'rect', { defaultWidth: 160, defaultHeight: 120 }),
 ];
 
+/** 动态符号注册表：内置 + registerSymbolDef 注册的自定义形状 */
 const BY_TYPE = new Map<string, SymbolDef>(SYMBOL_DEFS.map((d) => [d.type, d]));
 const FALLBACK = SYMBOL_DEFS.find((d) => d.type === 'rect') as SymbolDef;
 
 /** 按类型取符号定义，未知类型回退为矩形 */
 export function symbolDefForType(type: string): SymbolDef {
   return BY_TYPE.get(type) ?? FALLBACK;
+}
+
+/**
+ * 注册自定义形状（v1.1.3）。
+ * - 重复注册以最后一次为准
+ * - svgPath 基于 viewBox 0 0 100 100，渲染时等比缩放
+ * - 其余字段缺省回退内置 rect 定义（锚点/默认样式/标签位置）
+ */
+export function registerSymbolDef(def: Partial<SymbolDef> & Pick<SymbolDef, 'type' | 'geometry'>): void {
+  if (!def || !def.type) return;
+  BY_TYPE.set(def.type, { ...FALLBACK, ...def });
+}
+
+/**
+ * 对 SVG path data 应用缩放 sx/sy（x 乘 sx，y 乘 sy）。
+ * 逐 token 解析，保持命令与相对/绝对语义不变（H/V 命令单坐标特判）。
+ */
+function fmtNum(v: number): string {
+  const r = v.toFixed(2);
+  return r.replace(/\.?0+$/, '');
+}
+
+export function scalePathData(d: string, sx: number, sy: number): string {
+  const tokens = d.match(/[a-zA-Z]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? [];
+  let cmd = '';
+  let isX = true;
+  const out: string[] = [];
+  for (const t of tokens) {
+    if (/[a-zA-Z]/.test(t)) {
+      cmd = t.toUpperCase();
+      isX = true;
+      out.push(t);
+      continue;
+    }
+    const v = parseFloat(t);
+    if (cmd === 'H') {
+      out.push(fmtNum(v * sx));
+    } else if (cmd === 'V') {
+      out.push(fmtNum(v * sy));
+    } else {
+      out.push(isX ? fmtNum(v * sx) : fmtNum(v * sy));
+      isX = !isX;
+    }
+  }
+  return out.join(' ');
+}
+
+/** 将 svgPath（0~100 viewBox）缩放到节点宽高，返回可直接使用的 path d */
+export function scaledSvgPath(def: SymbolDef, width: number, height: number): string | undefined {
+  if (!def.svgPath) return undefined;
+  return scalePathData(def.svgPath, width / 100, height / 100);
+}
+
+/** 从 SVG 字符串提取首个 <path> 及其 viewBox（SVG 上传/粘贴解析） */
+export function parseSvgToPath(svgText: string): { d: string; width: number; height: number } | null {
+  if (!svgText) return null;
+  const pathMatch = svgText.match(/<path[^>]*\bd=["']([^"']+)["']/i);
+  if (!pathMatch) return null;
+  const d = pathMatch[1];
+  const vb = svgText.match(/viewBox=["']\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*["']/i);
+  const width = vb ? parseFloat(vb[3]) : 100;
+  const height = vb ? parseFloat(vb[4]) : 100;
+  return { d, width: width > 0 ? width : 100, height: height > 0 ? height : 100 };
+}
+
+/** 将任意 viewBox 的 path 坐标归一化到 0~100 坐标系（注册前调用） */
+export function normalizePathToViewBox(d: string, width: number, height: number): string {
+  const safeW = width > 0 ? width : 100;
+  const safeH = height > 0 ? height : 100;
+  return scalePathData(d, 100 / safeW, 100 / safeH);
 }
 
 /** 归一化多边形 → 实际像素坐标 */

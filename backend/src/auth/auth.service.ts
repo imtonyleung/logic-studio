@@ -19,7 +19,7 @@ export class AuthService {
     const user = await this.usersService.create({ email, username, password: hashedPassword });
     await this.usersService.updateLastLogin(user.id);
     const payload = { email, sub: user.id };
-    return this.generateTokenResponse(payload);
+    return this.generateTokenResponse(payload, user.role);
   }
 
   async login(email: string, password: string) {
@@ -30,7 +30,7 @@ export class AuthService {
     
     await this.usersService.updateLastLogin(user.id);
     const payload = { email: user.email, sub: user.id };
-    return this.generateTokenResponse(payload);
+    return this.generateTokenResponse(payload, user.role);
   }
 
   async getCurrentUser(userId: string) {
@@ -44,13 +44,14 @@ export class AuthService {
     };
   }
 
-  private generateTokenResponse(payload: { email: string; sub: string }) {
+  private generateTokenResponse(payload: { email: string; sub: string }, userRole?: string) {
     return {
       access_token: this.jwtService.sign(payload),
       expires_in: this.configService.get('JWT_EXPIRES_IN', '7d'),
       user: {
         id: payload.sub,
         email: payload.email,
+        ...(userRole && { role: userRole }),
       },
     };
   }

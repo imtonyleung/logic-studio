@@ -255,7 +255,10 @@ export function getSemanticPassport(
 export interface DeepLinkParams {
   focus?: string;      // 聚焦节点
   route?: [string, string]; // 路由路径
-  reach?: string;     // 可达集模式
+  reach?: {            // 可达集
+    nodeId: string;
+    dir: 'up' | 'down';
+  };
   view?: {           // 视口位置
     x: number;
     y: number;
@@ -282,7 +285,10 @@ export function parseDeepLink(hash: string): DeepLinkParams {
   // #reach=nodeId&dir=up|down
   const reachMatch = hash.match(/#reach=(\w+)(?:&dir=(up|down))?/);
   if (reachMatch) {
-    params.reach = reachMatch[1];
+    params.reach = {
+      nodeId: reachMatch[1],
+      dir: (reachMatch[2] || 'down') as 'up' | 'down',
+    };
   }
   
   // #view=x,y,zoom
@@ -307,7 +313,7 @@ export function buildDeepLink(
   
   if (params.focus) parts.push(`focus=${params.focus}`);
   if (params.route) parts.push(`route=${params.route[0]},${params.route[1]}`);
-  if (params.reach) parts.push(`reach=${params.reach}`);
+  if (params.reach) parts.push(`reach=${params.reach.nodeId}&dir=${params.reach.dir}`);
   if (params.view) {
     parts.push(`view=${params.view.x},${params.view.y},${params.view.zoom}`);
   }

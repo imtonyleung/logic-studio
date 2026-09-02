@@ -10,6 +10,7 @@
  * 校验结果带规则码（ruleCode）和定位路径（path），供 AI 辅助修复。
  */
 import type { Page, Node, Edge, NodeType } from '../model';
+import { computeSwimlaneLayout, colDeviation, COL_DEVIATION_THRESHOLD } from '../render/swimlane-layout';
 
 export type SemanticSeverity = 'error' | 'warning' | 'info';
 
@@ -27,6 +28,12 @@ export type RuleCode =
   | 'sm-no-event'          // 状态机：状态缺少事件触发转换
   | 'seq-orphan-message'   // 序列图：消息未连接有效生命线
   | 'seq-unpaired-message' // 序列图：消息缺少返回
+  | 'wf-lane-empty'        // 泳道：泳道中无节点（group 空）
+  | 'wf-lane-overflow'     // 泳道：节点越界或引用不存在的泳道
+  | 'wf-lane-head-clash'   // 泳道：节点撞泳道头
+  | 'wf-lane-gap'          // 泳道：相邻泳道间距 < 8px
+  | 'wf-lane-phase-overlap' // 泳道：阶段列区间重叠
+  | 'wf-lane-col-offset'   // 泳道：节点偏离建议列 > 30px（warning）
   | 'global-duplicate-id'  // 全局：跨页面节点 ID 重复
   | 'global-orphan-node';  // 全局：存在孤立节点
 
@@ -168,6 +175,131 @@ function validateFlowchart(page: Page, issues: SemanticIssue[]): void {
         ruleCode: 'wf-gateway-balance',
         severity: 'info',
         message: `决策节点 "${node.label}" 出边数 < 2，建议检查分支完整性`,
+        path: `nodes[${nodes.indexOf(node)}]`,
+        affectedIds: [node.id],
+      });
+    }
+  }
+
+  // 5. 泳道校验（flowchart 泳道图）
+  validateSwimlanes(page, issues);
+}
+
+/* ── 泳道校验（flowchart 泳道图） ─────────────────────── */
+
+function validateSwimlanes(page: Page, issues: SemanticIssue[]): void {
+  const { nodes, lanes, phases } = page;
+  if (!lanes || lanes.length === 0) return;
+
+  const layout = computeSwimlaneLayout(nodes, lanes, phases ?? []);
+  if (!layout) return;
+
+  // 1. 空泳道（group 空）→ error
+  for (const lane of layout.lanes) {
+    const members = nodes.filter((n) => n.lane === lane.id);
+    if (members.length === 0) {
+      issues.push({
+        ruleCode: 'wf-lane-empty',
+        severity: 'error',
+        message: `泳道 "${lane.name}" 中没有节点（空泳道）`,
+        path: `lanes[${page.lanes!.findIndex((l) => l.id === lane.id)}]`,
+        affectedIds: [lane.id],
+      });
+    }
+  }
+
+  // 2. 节点越界 / 引用不存在的泳道 → error
+  for (const node of nodes) {
+    if (!node.lane) continue;
+    const lane = layout.lanes.find((l) => l.id === node.lane);
+    if (!lane) {
+      issues.push({
+        ruleCode: 'wf-lane-overflow',
+        severity: 'error',
+        message: `节点 "${node.label}" 引用了不存在的泳道 "${node.lane}"`,
+        path: `nodes[${nodes.indexOf(node)}]`,
+        affectedIds: [node.id],
+      });
+      continue;
+    }
+    const r = lane.rect;
+    const outOfBounds =
+      node.x + node.width > r.x + r.width + 1 ||
+      node.y + node.height > r.y + r.height + 1 ||
+      node.x < r.x - 1;
+    if (outOfBounds) {
+      issues.push({
+        ruleCode: 'wf-lane-overflow',
+        severity: 'error',
+        message: `节点 "${node.label}" 超出泳道 "${lane.name}" 边界`,
+        path: `nodes[${nodes.indexOf(node)}]`,
+        affectedIds: [node.id],
+      });
+    }
+  }
+
+  // 3. 节点撞泳道头 → error
+  for (const node of nodes) {
+    if (!node.lane) continue;
+    const lane = layout.lanes.find((l) => l.id === node.lane);
+    if (!lane) continue;
+    if (node.y < lane.header.y + lane.header.height) {
+      issues.push({
+        ruleCode: 'wf-lane-head-clash',
+        severity: 'error',
+        message: `节点 "${node.label}" 落在泳道 "${lane.name}" 头部区域`,
+        path: `nodes[${nodes.indexOf(node)}]`,
+        affectedIds: [node.id],
+      });
+    }
+  }
+
+  // 4. 相邻泳道间距 < 8px → error
+  for (let i = 1; i < layout.lanes.length; i++) {
+    const prev = layout.lanes[i - 1];
+    const cur = layout.lanes[i];
+    const gap = cur.rect.y - (prev.rect.y + prev.rect.height);
+    if (gap < 8) {
+      issues.push({
+        ruleCode: 'wf-lane-gap',
+        severity: 'error',
+        message: `泳道 "${prev.name}" 与 "${cur.name}" 间距 ${gap.toFixed(0)}px < 8px`,
+        path: 'lanes',
+        affectedIds: [prev.id, cur.id],
+      });
+    }
+  }
+
+  // 5. phase 列区间重叠 → error
+  if (phases && phases.length > 1) {
+    for (let i = 0; i < layout.phases.length; i++) {
+      for (let j = i + 1; j < layout.phases.length; j++) {
+        const a = layout.phases[i];
+        const b = layout.phases[j];
+        if (a.startCol < b.endCol && b.startCol < a.endCol) {
+          issues.push({
+            ruleCode: 'wf-lane-phase-overlap',
+            severity: 'error',
+            message: `阶段 "${a.name}" 与 "${b.name}" 在列区间重叠`,
+            path: 'phases',
+            affectedIds: [a.id, b.id],
+          });
+        }
+      }
+    }
+  }
+
+  // 6. 节点偏离建议列 > 30px → warning
+  for (const node of nodes) {
+    if (!node.lane || node.col === undefined) continue;
+    const lane = layout.lanes.find((l) => l.id === node.lane);
+    if (!lane) continue;
+    const deviation = colDeviation(node, lane);
+    if (deviation > COL_DEVIATION_THRESHOLD) {
+      issues.push({
+        ruleCode: 'wf-lane-col-offset',
+        severity: 'warning',
+        message: `节点 "${node.label}" 实际位置偏离建议列 col=${node.col}（偏差 ${Math.round(deviation)}px）`,
         path: `nodes[${nodes.indexOf(node)}]`,
         affectedIds: [node.id],
       });

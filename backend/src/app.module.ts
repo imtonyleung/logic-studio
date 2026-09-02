@@ -14,6 +14,8 @@ import { PermissionModule } from './permission/permission.module';
 import { ConflictModule } from './conflict/conflict.module';
 import { ShareModule } from './share/share.module';
 import { ExportModule } from './export/export.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { ImportModule } from './import/import.module';
 import { HealthCheckService } from './health-check.service';
 
 @Module({
@@ -31,6 +33,8 @@ import { HealthCheckService } from './health-check.service';
     ConflictModule,
     ShareModule,
     ExportModule,
+    RealtimeModule,
+    ImportModule,
   ],
   controllers: [AppController],
   providers: [AppService, HealthCheckService],

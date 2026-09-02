@@ -14,6 +14,7 @@ import type {
   Node, Edge, NodeType,
 } from './types';
 import { checkSchemaVersion } from './migrate';
+import { hasSymbolDef } from '../render/symbols';
 
 export type Severity = 'error' | 'warning';
 
@@ -163,7 +164,7 @@ export function validateDocument(input: unknown): ValidationReport {
         }
         nodeIds.add(node.id);
       }
-      if (typeof node.type !== 'string' || !KNOWN_NODE_TYPES.has(node.type as NodeType)) {
+      if (typeof node.type !== 'string' || (!KNOWN_NODE_TYPES.has(node.type as NodeType) && !hasSymbolDef(node.type))) {
         issues.push({ path: `${nb}.type`, severity: 'warning', code: 'node.type.unknown', message: `节点类型 "${String(node.type)}" 未知，将以 rect 渲染。` });
       }
       if (!isFiniteNumber(node.x) || !isFiniteNumber(node.y)) {

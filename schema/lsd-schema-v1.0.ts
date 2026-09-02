@@ -67,12 +67,58 @@ export interface Page {
   groups?: Group[];
   /** 图层（可选） */
   layers?: Layer[];
+  /** 泳道列表（flowchart 泳道图，可选，v1.2 引入） */
+  lanes?: Lane[];
+  /** 阶段列表（跨泳道顶部时段带，可选，v1.2 引入） */
+  phases?: Phase[];
   /** 视图状态（可选） */
   viewport?: ViewportState;
   /** 背景颜色或图片 URL（可选） */
   background?: string;
   /** 网格设置（可选） */
   grid?: GridSettings;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 泳道（flowchart 水平泳道）
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface Lane {
+  /** 泳道唯一 ID */
+  id: string;
+  /** 泳道名称（角色名） */
+  name: string;
+  /** 排序序号（显示前缀，可选，按此升序排列） */
+  order?: number;
+  /** 带变体（EX，可选，默认 false） */
+  exception?: boolean;
+  /** 起始建议列（0..，可选） */
+  colStart?: number;
+  /** 结束建议列（可选） */
+  colEnd?: number;
+  /** 样式（可选） */
+  style?: LaneStyle;
+}
+
+export interface LaneStyle {
+  /** 头部背景色 HEX（可选） */
+  headerColor?: string;
+  /** 泳道背景色 HEX（可选） */
+  fillColor?: string;
+  /** 文字颜色 HEX（可选） */
+  labelColor?: string;
+}
+
+/** 阶段：跨泳道横向时段带（按列范围覆盖） */
+export interface Phase {
+  /** 阶段唯一 ID */
+  id: string;
+  /** 阶段名称 */
+  name: string;
+  /** 起始列（0..，可选，默认 0） */
+  startCol?: number;
+  /** 结束列（可选） */
+  endCol?: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -159,6 +205,10 @@ export interface Node {
   zIndex?: number;
   /** 旋转角度 0~360（可选，默认 0） */
   rotation?: number;
+  /** 所属泳道 ID（flowchart 泳道图，可选，v1.2 引入） */
+  lane?: string;
+  /** 泳道内建议列 0..5（可选，v1.2 引入，仅布局建议） */
+  col?: number;
 }
 
 export type LabelPosition = 'center' | 'top' | 'bottom' | 'left' | 'right';
@@ -186,6 +236,8 @@ export interface NodeStyle {
   fontFamily?: string;
   /** 字重 */
   fontWeight?: string;
+  /** 文字颜色 HEX（默认 #1f2733） */
+  fontColor?: string;
   /** 文字对齐 left/center/right */
   textAlign?: 'left' | 'center' | 'right';
   /** 是否自动换行（默认 false） */
@@ -235,6 +287,8 @@ export interface GradientStyle {
 
 export type EdgeType = 'default' | 'bpmn' | 'entity' | 'sequence' | 'state';
 export type ArrowheadType = 'none' | 'classic' | 'block' | 'circle' | 'triangle' | 'diamond';
+/** 连线布线方式：直线 / 正交折线 / 贝塞尔曲线 */
+export type EdgeLineType = 'straight' | 'orthogonal' | 'bezier';
 
 export interface Edge {
   /** 连线唯一 ID，前缀 e_ */
@@ -255,6 +309,8 @@ export interface Edge {
   style: EdgeStyle;
   /** 连线类型（默认 default） */
   type?: EdgeType;
+  /** 布线方式（默认 straight；正交/贝塞尔由路由模块计算） */
+  lineType?: EdgeLineType;
   /** 自定义路径点（留空则自动路由） */
   points?: Point[];
   /** 是否流动动画（可选，默认 false） */

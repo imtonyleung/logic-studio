@@ -11,9 +11,11 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from './roles.guard';
+import { Roles } from './roles.decorator';
 import { PermissionService, TeamMemberRole } from './permission.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('teams')
 export class TeamController {
   constructor(private readonly permissionService: PermissionService) {}
@@ -26,6 +28,7 @@ export class TeamController {
 
   /** POST /api/teams/:id/members — 添加成员 */
   @Post(':id/members')
+  @Roles('admin')
   async addMember(
     @Param('id') teamId: string,
     @Request() req,
@@ -48,6 +51,7 @@ export class TeamController {
 
   /** PATCH /api/teams/:id/members/:userId — 更新成员角色 */
   @Patch(':id/members/:userId')
+  @Roles('admin')
   async updateMemberRole(
     @Param('id') teamId: string,
     @Param('userId') userId: string,
@@ -59,6 +63,7 @@ export class TeamController {
 
   /** DELETE /api/teams/:id/members/:userId — 移除成员 */
   @Delete(':id/members/:userId')
+  @Roles('admin')
   async removeMember(
     @Param('id') teamId: string,
     @Param('userId') userId: string,

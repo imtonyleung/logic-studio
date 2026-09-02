@@ -8,6 +8,7 @@ export interface User {
   password?: string;
   avatarUrl?: string;
   displayName?: string;
+  role?: string;
   isActive?: boolean;
   emailVerified?: boolean;
   createdAt: Date;
@@ -41,7 +42,7 @@ export class UserService {
 
   async findByEmail(email: string): Promise<User | null> {
     const result = await this.client.query(
-      'SELECT * FROM users WHERE email = $1',
+      'SELECT id, email, username, password_hash as password, avatar_url as "avatarUrl", display_name as "displayName", role, is_active as "isActive", email_verified as "emailVerified", created_at as "createdAt", updated_at as "updatedAt", last_login_at as "lastLoginAt" FROM users WHERE email = $1',
       [email],
     );
     return result.rows[0] || null;
@@ -49,7 +50,7 @@ export class UserService {
 
   async findById(id: string): Promise<User | null> {
     const result = await this.client.query(
-      'SELECT id, email, username, avatar_url as "avatarUrl", display_name as "displayName", is_active as "isActive", email_verified as "emailVerified", created_at as "createdAt", updated_at as "updatedAt", last_login_at as "lastLoginAt" FROM users WHERE id = $1',
+      'SELECT id, email, username, avatar_url as "avatarUrl", display_name as "displayName", role, is_active as "isActive", email_verified as "emailVerified", created_at as "createdAt", updated_at as "updatedAt", last_login_at as "lastLoginAt" FROM users WHERE id = $1',
       [id],
     );
     return result.rows[0] || null;

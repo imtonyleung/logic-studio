@@ -15,6 +15,7 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { LockService } from './lock.service';
 import { DocumentService } from '../documents/document.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 
 @UseGuards(JwtAuthGuard)
 @Controller('documents/:id/lock')
@@ -22,6 +23,7 @@ export class LockController {
   constructor(
     private readonly lockService: LockService,
     private readonly documentService: DocumentService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   /** GET /api/documents/:id/lock — 查询锁状态 */
@@ -52,6 +54,18 @@ export class LockController {
     const result = await this.lockService.tryAcquire(id, req.user.userId, req.user.username);
 
     if (result.success && result.lock) {
+      this.realtime.broadcastLockChange({
+        documentId: id,
+        action: 'acquired',
+        lock: {
+          userId: result.lock.userId,
+          username: result.lock.username,
+          lockedAt: result.lock.lockedAt.toISOString(),
+          expiresAt: result.lock.expiresAt.toISOString(),
+          ttlSeconds: result.lock.ttl,
+        },
+        at: new Date().toISOString(),
+      });
       return {
         acquired: true,
         lock: {
@@ -83,6 +97,12 @@ export class LockController {
   async release(@Param('id') id: string, @Request() req) {
     try {
       await this.lockService.release(id, req.user.userId);
+      this.realtime.broadcastLockChange({
+        documentId: id,
+        action: 'released',
+        lock: null,
+        at: new Date().toISOString(),
+      });
       return { released: true };
     } catch (err) {
       if (err.message === 'UNAUTHORIZED_LOCK_RELEASE') {
@@ -112,5 +132,23 @@ export class LockController {
       }
       throw err;
     }
+  }
+
+  /** POST /api/documents/:id/lock/force-clear — 强制清除锁（管理员操作） */
+  @Post(':id/force-clear')
+  @HttpCode(HttpStatus.OK)
+  async forceClear(@Param('id') id: string, @Request() req) {
+    // 仅 superadmin 可调用
+    if (req.user.role !== 'superadmin') {
+      throw new ForbiddenException('Only superadmin can force clear lock');
+    }
+    await this.lockService.forceClear(id);
+    this.realtime.broadcastLockChange({
+      documentId: id,
+      action: 'released',
+      lock: null,
+      at: new Date().toISOString(),
+    });
+    return { cleared: true };
   }
 }
