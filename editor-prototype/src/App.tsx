@@ -11,6 +11,7 @@ import ViewerPage from './pages/ViewerPage';
 import DemoPage from './pages/DemoPage';
 import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { InstallPrompt } from './components/InstallPrompt';
 
 /** 受保护路由：未登录时跳转到 /login */
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
