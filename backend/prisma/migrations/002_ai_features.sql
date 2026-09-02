@@ -19,8 +19,7 @@ CREATE TABLE IF NOT EXISTS user_ai_tokens (
   provider VARCHAR(20) NOT NULL,  -- 'openai', 'anthropic', 'azure', 'ollama', 'custom'
   base_url TEXT,
   model VARCHAR(100),
-  encrypted_token TEXT NOT NULL,   -- AES-256-GCM encrypted API key
-  algorithm VARCHAR(20) NOT NULL,  -- 'aes-256-gcm'
+  api_key TEXT NOT NULL,         -- plaintext BYOK API key（VPS 部署，用户自持 master key，无需额外加密层）
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_used_at TIMESTAMPTZ,

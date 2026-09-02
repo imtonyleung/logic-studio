@@ -61,6 +61,8 @@ interface Props {
   onExportVisio?: (doc: LsdDocument) => void;
   /** 打开导入弹窗 */
   onOpenImport?: () => void;
+  /** 打开 AI 助手弹窗 */
+  onOpenAi?: () => void;
 }
 
 export function MenuBar({
@@ -95,6 +97,7 @@ export function MenuBar({
   onExportPpt,
   onExportVisio,
   onOpenImport,
+  onOpenAi,
 }: Props) {
   const [exportOpen, setExportOpen] = React.useState(false);
 
@@ -367,7 +370,9 @@ export function MenuBar({
       {/* ── 第三行：校验固定（check-toolbar-row，不参与拖拽）─── */}
       <div style={styles.checkRow}>
         <button style={styles.checkBtn} title="系统校验">✓ 系统校验</button>
-        <button style={styles.checkBtn} title="AI 校验">AI 校验</button>
+        <button style={{ ...styles.checkBtn, color: '#7C3AED', borderColor: '#7C3AED', fontWeight: 600 }} onClick={onOpenAi} title="AI 助手：Route A/B/审核">
+          ✦ AI 助手
+        </button>
         <button
           style={{ ...styles.checkBtn, ...styles.visualAuditBtn }}
           onClick={onVisualAudit}

@@ -33,6 +33,7 @@ import { lsdToPlantUml } from './code/plantuml-converter';
 import { CodePanel } from './components/CodePanel';
 import { LockBanner } from './components/LockManager';
 import { ImportModal } from './components/ImportModal';
+import { AiModal } from './components/AiModal';
 import { downloadHtml } from './utils/html-export';
 import { downloadWord } from './utils/doc-export';
 import { downloadPptx } from './utils/ppt-export';
@@ -215,6 +216,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [showCode, setShow] = useState(false);
   /** 导入弹窗 */
   const [showImport, setShowImport] = useState(false);
+  /** AI 助手弹窗 */
+  const [showAi, setShowAi] = useState(false);
   /** 代码面板布局：below / split */
   const [codePanelLayout, setCodePanelLayout] = useState<'below' | 'split'>('below');
   /** 左侧栏折叠状态 */
@@ -1147,6 +1150,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         onExportPpt={handleExportPpt}
         onExportVisio={handleExportVisio}
         onOpenImport={() => setShowImport(true)}
+        onOpenAi={() => setShowAi(true)}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onBack={() => {}}
@@ -1336,6 +1340,16 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           isOpen={showImport}
           onClose={() => setShowImport(false)}
           onImport={handleImportGraph}
+        />
+        {/* AI 助手弹窗（M9） */}
+        <AiModal
+          isOpen={showAi}
+          onClose={() => setShowAi(false)}
+          graphData={buildLsdDoc() ?? ({} as LsdDocument)}
+          onApplyGraph={(newData) => {
+            onChange?.(newData);
+            setShowAi(false);
+          }}
         />
         </div>
 

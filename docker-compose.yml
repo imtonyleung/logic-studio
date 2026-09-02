@@ -12,7 +12,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U logicstudio -d logicstudio"]
+      test: ["CMD", "pg_isready", "-U", "logicstudio", "-d", "logicstudio"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -63,7 +63,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      DATABASE_URL: postgresql://logicstudio:logicstudio@postgres:5432/logicstudio?schema=public
+      DATABASE_URL: postgresql://logicstudio:logicstudio123@postgres:5432/logicstudio?schema=public
       REDIS_HOST: redis
       REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET:-changeme-jwt-secret-minimum-32-chars}
@@ -72,7 +72,6 @@ services:
       MINIO_ACCESS_KEY: logicstudio
       MINIO_SECRET_KEY: logicstudio123
       MINIO_BUCKET: logicstudio
-      AI_ENCRYPTION_KEY: ${AI_ENCRYPTION_KEY:-changeme-64-hex-characters-minimum}
       FRONTEND_URL: https://*
     depends_on:
       postgres:

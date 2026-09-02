@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyState } from '../components/EmptyState';
 import { ImportModal } from '../components/ImportModal';
@@ -22,7 +23,8 @@ function formatDate(s: string) {
   return d.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => void }) {
+export default function DocumentListPage() {
+  const navigate = useNavigate();
   const [docs, setDocs] = useState<Doc[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
@@ -41,7 +43,7 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
   const load = async (p = 1, q = search) => {
     setLoading(true);
     try {
-      const result = await api.documents.list(p, 12);
+      const result = await api.documents.list(p, 12, q || undefined);
       setDocs(result.data);
       setTotalPages(result.totalPages);
     } catch (e) {
@@ -85,7 +87,7 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
         description: newDescRef.current?.value || '',
       });
       setShowActions(null);
-      onOpen(doc.id);
+      navigate('/editor/' + doc.id);
     } catch (e) {
       alert('创建失败: ' + (e instanceof Error ? e.message : ''));
     } finally {
@@ -142,9 +144,8 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
   if (docs.length === 0 && !loading) {
     return (
       <EmptyState
-        onOpen={onOpen}
+        onOpen={() => {}}
         onCreate={() => {
-          // 滚动到新建区域
           window.scrollTo({ top: 0, behavior: 'smooth' });
           setTimeout(() => newTitleRef.current?.focus(), 100);
         }}
@@ -162,6 +163,9 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
             <h1 style={styles.h1}>我的文档</h1>
             <p style={styles.subtitle}>管理你的流程图与文档</p>
           </div>
+          <button style={styles.settingsBtn} onClick={() => navigate('/settings')} title="AI 设置">
+            ⚙ 设置
+          </button>
         </header>
 
         <div style={styles.searchBar}>
@@ -258,7 +262,7 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
                 <div
                   key={doc.id}
                   style={{ ...styles.card, ...(doc.lock?.locked ? styles.cardLocked : {}) }}
-                  onClick={() => onOpen(doc.id)}
+                  onClick={() => navigate('/editor/' + doc.id)}
                 >
                   <div style={styles.cardTop}>
                     <span style={styles.typeBadge}>{doc.type}</span>
@@ -321,7 +325,7 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
                       style={styles.actionBtn}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onOpen(doc.id);
+                        navigate('/editor/' + doc.id);
                       }}
                     >
                       打开
@@ -373,7 +377,7 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
       <TemplateModal
         isOpen={showTemplate}
         onClose={() => setShowTemplate(false)}
-        onClone={onOpen}
+        onClone={(id) => navigate('/editor/' + id)}
       />
     </div>
   );
@@ -382,7 +386,17 @@ export default function DocumentListPage({ onOpen }: { onOpen: (id: string) => v
 const styles = {
   wrapper: { display: 'flex', flexDirection: 'column' as const, height: '100%', background: 'var(--lsd-bg)', color: 'var(--lsd-text)' },
   inner: { flex: 1, overflowY: 'auto' as const, padding: '32px 24px' },
-  header: { marginBottom: 28 },
+  header: { marginBottom: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' },
+  settingsBtn: {
+    padding: '8px 16px',
+    borderRadius: 'var(--lsd-radius-sm)',
+    border: '1px solid var(--lsd-border)',
+    background: 'var(--lsd-panel-solid)',
+    color: 'var(--lsd-text-muted)',
+    fontSize: 13,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap' as const,
+  },
   h1: { margin: '0 0 4px', fontSize: 26, fontWeight: 700, color: 'var(--lsd-text)' },
   subtitle: { margin: 0, fontSize: 14, color: 'var(--lsd-text-muted)' },
   searchBar: { position: 'relative' as const, marginBottom: 24 },
