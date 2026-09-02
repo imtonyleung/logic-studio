@@ -4,6 +4,8 @@ import { Client } from 'pg';
 import { AiTokenManager, AiProvider as TokenProvider, UserAiToken } from './ai-token-manager';
 import { AiProviderFactory, AiProvider, LlmResponse } from './ai.provider';
 import { DocParseService, DocParseResult } from './doc-parse.service';
+import { parseMermaid } from '../import-mermaid/mermaid.converter';
+import { parsePlantUml } from '../import-plantuml/plantuml.converter';
 import type { LsdDocument, Node, Edge, Page, NodeType } from '../../../schema/lsd-schema-v1.0';
 import { ImportService } from '../import/import.service';
 
@@ -132,7 +134,12 @@ export class AIService {
     const dbUrl = configService.get('DATABASE_URL');
     if (dbUrl) {
       this.db = new Client({ connectionString: dbUrl });
-      this.db.connect().catch(err => this.logger.error('DB connect error:', err.message));
+      try {
+        await this.db.connect();
+      } catch (err) {
+        this.logger.error('DB connect error:', err.message);
+        throw err;
+      }
     }
   }
 
@@ -265,7 +272,7 @@ export class AIService {
       ]);
 
       const lsd = this._parseLsdFromAiResponse(response.text, filename);
-      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'route-a');
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'route-a', providerConfig.provider, providerConfig.model ?? '');
       return { success: true, mode: 'route-a', data: lsd, usage: response.usage };
     } catch (err) {
       this.logger.error(`AI generation failed: ${err.message}`);
@@ -303,7 +310,7 @@ export class AIService {
       ]);
 
       const lsd = this._parseLsdFromAiResponse(response.text, 'route-b-refined');
-      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'route-b');
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'route-b', providerConfig.provider, providerConfig.model ?? '');
       return { success: true, mode: 'route-b', data: lsd, usage: response.usage };
     } catch (err) {
       this.logger.error(`Route B failed: ${err.message}`);
@@ -340,7 +347,7 @@ export class AIService {
         auditResult = { issues: [], summary: { errors: 0, warnings: 0, infos: 0 }, suggestions: [response.text] };
       }
 
-      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'audit');
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'audit', providerConfig.provider, providerConfig.model ?? '');
       return { success: true, mode: 'audit', data: auditResult, usage: response.usage };
     } catch (err) {
       this.logger.error(`Audit failed: ${err.message}`);
@@ -387,7 +394,7 @@ export class AIService {
       const conversationId = request.conversationId || await this._createConversation(userId, 'chat');
       await this._saveMessage(conversationId, 'assistant', response.text, response.usage?.totalTokens || 0);
 
-      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'chat');
+      await this._recordUsage(userId, response.usage?.totalTokens || 0, 'chat', providerConfig.provider, providerConfig.model ?? '');
       return { success: true, mode: 'chat', data: response.text, conversationId, usage: response.usage };
     } catch (err) {
       this.logger.error(`Chat failed: ${err.message}`);
@@ -476,10 +483,20 @@ export class AIService {
     return r.rows;
   }
 
-  private async _recordUsage(userId: string, tokens: number, mode: string): Promise<void> {
+  private async _recordUsage(userId: string, tokens: number, mode: string, provider: string, model: string): Promise<void> {
     if (!this.db) return;
     const now = new Date();
     const month = now.toISOString().slice(0, 7);
+    // 按 provider 差异化定价（USD per 1M tokens）
+    const pricePerToken: Record<string, number> = {
+      openai: 0.00001,       // GPT-4o mini
+      anthropic: 0.000003,   // Claude
+      azure: 0.00001,
+      deepseek: 0.0000005,   // DeepSeek
+      ollama: 0,             // 本地免费
+      custom: 0.00001,
+    };
+    const rate = pricePerToken[provider] ?? 0.00001;
     await this.db.query(
       `INSERT INTO user_ai_usage (id, user_id, provider, model, period_month, input_tokens, output_tokens, request_count, estimated_cost, currency, created_at, updated_at)
        VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 0, 1, $6, 'USD', $7, $8)
@@ -488,7 +505,7 @@ export class AIService {
          request_count = user_ai_usage.request_count + 1,
          estimated_cost = user_ai_usage.estimated_cost + $6,
          updated_at = $8`,
-      [userId, 'openai', 'gpt-4o-mini', month, tokens, tokens * 0.00001, now, now],
+      [userId, provider, model, month, tokens, tokens * rate, now, now],
     );
   }
 
@@ -546,7 +563,6 @@ export class AIService {
   }
 
   private _mermaidToLsd(code: string, filename: string): LsdDocument {
-    const { parseMermaid } = require('../import-mermaid/mermaid.converter');
     const result = parseMermaid(code);
     const nodes: Node[] = result.nodes.map((n, i) => ({
       id: `n_${i}`,
@@ -573,7 +589,6 @@ export class AIService {
   }
 
   private _plantumlToLsd(code: string, filename: string): LsdDocument {
-    const { parsePlantUml } = require('../import-plantuml/plantuml.converter');
     const result = parsePlantUml(code);
     const nodes: Node[] = result.nodes.map((n, i) => ({
       id: `n_${i}`,

@@ -1343,7 +1343,6 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         />
         {/* AI 助手弹窗（M9） */}
         <AiModal
-          isOpen={showAi}
           onClose={() => setShowAi(false)}
           graphData={buildLsdDoc() ?? ({} as LsdDocument)}
           onApplyGraph={(newData) => {
