@@ -8,12 +8,13 @@
  * - 演示舞台
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import CanvasStage from '../render/canvas/CanvasStage';
 import { pageToView } from '../bridge/to-view';
 import type { Page } from '../model/types';
 import type { ViewNode, ViewEdge } from '../bridge/to-view';
+import { api } from '../api';
 import Minimap from '../components/Minimap';
 import SearchPanel from '../components/SearchPanel';
 import SemanticPassport from '../components/SemanticPassport';
@@ -24,6 +25,7 @@ import {
   getStoryState,
   buildAdjMap,
   reachSet,
+  shortestPath,
   type DeepLinkParams,
   type StoryState,
 } from '../viewer/algo';
@@ -38,6 +40,8 @@ interface Document {
 export function ViewerPage() {
   const { docId } = useParams<{ docId: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isEmbed = searchParams.get('embed') === 'true';
   
   // 文档数据
   const [doc, setDoc] = useState<Document | null>(null);
@@ -64,6 +68,7 @@ export function ViewerPage() {
   
   // 深链
   const [deepLink, setDeepLink] = useState<DeepLinkParams | null>(null);
+  const canvasRef = useRef<{ focusNode: (nodeId: string) => void } | null>(null);
 
   // 加载文档
   useEffect(() => {
@@ -71,19 +76,32 @@ export function ViewerPage() {
       if (!docId) return;
       
       try {
-        // 从 localStorage 获取文档（模拟 API）
+        // 优先从后端加载（M5 打通）；失败回退 localStorage 模拟数据
+        const serverDoc = await api.documents.get(docId);
+        const graphData = serverDoc.graphData ?? {};
+        setDoc({
+          id: serverDoc.id,
+          title: serverDoc.title,
+          content: graphData,
+          type: serverDoc.type,
+        });
+
+        // 转换为视图模型
+        const page = (graphData.pages?.[0] || graphData || { id: 'default', nodes: [], edges: [], type: 'flowchart' }) as Page;
+        const vm = pageToView(page);
+        setViewModel(vm);
+      } catch (err) {
+        console.warn('后端加载失败，回退 localStorage:', err);
         const docStr = localStorage.getItem(`doc_${docId}`);
         if (docStr) {
           const docData = JSON.parse(docStr);
           setDoc(docData);
-          
+
           // 转换为视图模型
-          const page = docData.content.pages?.[0] as Page || { id: 'default', nodes: [], edges: [], type: 'flowchart' };
+          const page = docData.content?.pages?.[0] as Page || { id: 'default', nodes: [], edges: [], type: 'flowchart' };
           const vm = pageToView(page);
           setViewModel(vm);
         }
-      } catch (err) {
-        console.error('加载文档失败:', err);
       } finally {
         setLoading(false);
       }
@@ -109,6 +127,51 @@ export function ViewerPage() {
       setViewport(prev => ({ ...prev, ...params.view }));
     }
   }, [viewModel]);
+
+  // 深链驱动：当 deepLink 或 viewModel 变化时，应用焦点/视图
+  useEffect(() => {
+    if (!deepLink || !viewModel.nodes.length) return;
+    const adj = buildAdjMap(viewModel.nodes, viewModel.edges);
+
+    if (deepLink.focus) {
+      // 聚焦节点并平移到视口中心
+      setTimeout(() => {
+        canvasRef.current?.focusNode(deepLink.focus!);
+        setSelectedId(deepLink.focus || null);
+        const node = viewModel.nodes.find(n => n.id === deepLink.focus);
+        if (node) setPassportNode(node);
+      }, 100);
+    } else if (deepLink.route) {
+      // 路由路径：高亮最短路径上的节点和边
+      const path = shortestPath(deepLink.route[0], deepLink.route[1], adj);
+      if (path) {
+        setHighlightedNodes(new Set(path.nodes));
+        setHighlightedEdges(new Set(path.edges.map(e => e.id)));
+      }
+    } else if (deepLink.reach) {
+      // 可达集：down（正向）或 up（反向）
+      const reachable = reachSet(deepLink.reach.nodeId, deepLink.reach.dir, adj);
+      setHighlightedNodes(reachable);
+      const adjEdges = new Set<string>();
+      viewModel.edges.forEach(e => {
+        if (reachable.has(e.source) && reachable.has(e.target)) adjEdges.add(e.id);
+      });
+      setHighlightedEdges(adjEdges);
+    } else if (deepLink.view) {
+      // 应用视图位置
+      setViewport(prev => ({ ...prev, ...deepLink.view }));
+    }
+  }, [deepLink, viewModel]);
+
+  // 监听 hashchange 事件
+  useEffect(() => {
+    const handler = () => {
+      const params = parseDeepLink(window.location.hash);
+      setDeepLink(params);
+    };
+    window.addEventListener('hashchange', handler);
+    return () => window.removeEventListener('hashchange', handler);
+  }, []);
 
   // 快捷键
   useEffect(() => {
@@ -231,46 +294,49 @@ export function ViewerPage() {
   }
 
   return (
-    <div className="ls-viewer">
+    <div className="ls-viewer" data-embed={isEmbed}>
       {/* 顶部导航栏 */}
-      <header className="ls-viewer-header">
-        <button className="ls-back-btn" onClick={() => navigate('/')}>
-          ← 返回
-        </button>
-        <h1 className="ls-doc-title">{doc.title}</h1>
-        <div className="ls-viewer-actions">
-          <button
-            className={`ls-action-btn ${storyOpen ? 'active' : ''}`}
-            onClick={() => setStoryOpen(!storyOpen)}
-            title="演示模式（按 4）"
-          >
-            ▶ 演示
+      {!isEmbed && (
+        <header className="ls-viewer-header">
+          <button className="ls-back-btn" onClick={() => navigate('/')}>
+            ← 返回
           </button>
-          <button
-            className="ls-action-btn"
-            onClick={() => setSearchOpen(true)}
-            title="搜索节点（Ctrl+K）"
-          >
-            🔍 搜索
-          </button>
-          <button
-            className="ls-action-btn"
-            onClick={() => {
-              const url = window.location.origin + window.location.pathname + buildDeepLink(docId!, { focus: selectedId || undefined });
-              navigator.clipboard.writeText(url);
-            }}
-            title="复制稳定链接"
-          >
-            🔗 分享
-          </button>
-        </div>
-      </header>
+          <h1 className="ls-doc-title">{doc.title}</h1>
+          <div className="ls-viewer-actions">
+            <button
+              className={`ls-action-btn ${storyOpen ? 'active' : ''}`}
+              onClick={() => setStoryOpen(!storyOpen)}
+              title="演示模式（按 4）"
+            >
+              ▶ 演示
+            </button>
+            <button
+              className="ls-action-btn"
+              onClick={() => setSearchOpen(true)}
+              title="搜索节点（Ctrl+K）"
+            >
+              🔍 搜索
+            </button>
+            <button
+              className="ls-action-btn"
+              onClick={() => {
+                const url = window.location.origin + window.location.pathname + buildDeepLink(docId!, { focus: selectedId || undefined });
+                navigator.clipboard.writeText(url);
+              }}
+              title="复制稳定链接"
+            >
+              🔗 分享
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* 主内容区 */}
       <main className="ls-viewer-main">
         {/* 画布 */}
         <div className="ls-canvas-container">
           <CanvasStage
+            ref={canvasRef}
             nodes={viewModel.nodes}
             edges={viewModel.edges}
             selectedId={selectedId}
@@ -278,21 +344,25 @@ export function ViewerPage() {
           />
           
           {/* 快捷键提示 */}
-          <div className="ls-shortcut-hint">
-            <kbd>Ctrl+K</kbd> 搜索 · <kbd>Esc</kbd> 取消 · <kbd>1-4</kbd> 视图模式
-          </div>
+          {!isEmbed && (
+            <div className="ls-shortcut-hint">
+              <kbd>Ctrl+K</kbd> 搜索 · <kbd>Esc</kbd> 取消 · <kbd>1-4</kbd> 视图模式
+            </div>
+          )}
         </div>
 
         {/* 雷达总览 */}
-        <aside className="ls-minimap">
-          <Minimap
-            nodes={viewModel.nodes}
-            edges={viewModel.edges}
-            viewport={viewport}
-            highlightedNodes={highlightedNodes}
-            highlightedEdges={highlightedEdges}
-          />
-        </aside>
+        {!isEmbed && (
+          <aside className="ls-minimap">
+            <Minimap
+              nodes={viewModel.nodes}
+              edges={viewModel.edges}
+              viewport={viewport}
+              highlightedNodes={highlightedNodes}
+              highlightedEdges={highlightedEdges}
+            />
+          </aside>
+        )}
 
         {/* 语义护照面板 */}
         {passportNode && (

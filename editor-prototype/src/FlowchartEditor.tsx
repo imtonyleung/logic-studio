@@ -1,14 +1,42 @@
 import React, { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import * as zrender from 'zrender';
 import { pageToView } from './bridge/to-view';
+import { connectToEdge } from './bridge/from-view';
 import CanvasStage from './render/canvas/CanvasStage';
+import type { NodeMove } from './render/canvas/CanvasStage';
 import { MenuBar } from './components/MenuBar';
 import { Ruler } from './components/Ruler';
 import { ReferenceLines } from './components/ReferenceLines';
 import { CanvasGrid } from './components/CanvasGrid';
 import { PropertyPanel } from './components/PropertyPanel';
-import type { Page } from './model/types';
-import type { ViewNode } from './bridge/to-view';
+import { ShapePanel } from './components/ShapePanel';
+import type { Lane, Page, Phase, NodeType, Layer, LsdDocument } from './model/types';
+import type { ViewNode, ViewEdge } from './bridge/to-view';
+import { CommandHistory } from './commands/history';
+import type { Command } from './commands';
+import { AddNodeCommand, AddEdgeCommand, RemoveEdgeCommand, RemoveNodeCommand, UpdateNodeCommand, UpdateNodeStyleCommand } from './commands';
+import { AlignCommand, DistributeCommand, FormatBrushCommand, UpdateEdgeCommand, LayoutCommand, UpdatePageCommand } from './commands';
+import { CreateSubflowCommand } from './commands/subflow-commands';
+import type { AlignDirection, DistributeDirection } from './commands';
+import { layoutPage } from './model/layout-engine';
+import { CustomShapeImport } from './components/CustomShapeImport';
+import type { Node, Edge } from './model/types';
+import { auditRender } from './model/render-audit';
+import type { AuditIssue } from './model/render-audit';
+import { ValidationReportPanel } from './components/ValidationReportPanel';
+import { LayerPanel } from './components/LayerPanel';
+import { ComponentLibraryPanel } from './components/ComponentLibraryPanel';
+import type { LibraryComponent } from './components/ComponentLibraryPanel';
+import { ContextMenu } from './components/ContextMenu';
+import { lsdToMermaid } from './code/mermaid-converter';
+import { lsdToPlantUml } from './code/plantuml-converter';
+import { CodePanel } from './components/CodePanel';
+import { LockBanner } from './components/LockManager';
+import { ImportModal } from './components/ImportModal';
+import { downloadHtml } from './utils/html-export';
+import { downloadWord } from './utils/doc-export';
+import { downloadPptx } from './utils/ppt-export';
+import { downloadVsdx } from './utils/visio-export';
 
 interface Props {
   graph: any;
@@ -16,14 +44,146 @@ interface Props {
   readOnly?: boolean;
   /** 文档标题，用于导出文件名 */
   docTitle?: string;
+  /** 排他锁信息（来自 Editor.tsx useLockManager） */
+  lockInfo?: { lockedBy?: string; ttlSeconds?: number };
+  /** 保存控制（可选）：由外层提供真实保存回调；缺省时工具栏保存按钮为空操作 */
+  onSave?: () => void;
+  saving?: boolean;
+  saveMsg?: string | null;
 }
 
-export default function FlowchartEditor({ graph, onChange, readOnly = false, docTitle }: Props) {
+/* ── graph ↔ Page 转换（兼容 pages 格式与 {nodes,edges} 格式） ── */
+
+/** 属性面板对齐枚举（left/center/right/top/middle/bottom）→ AlignDirection */
+const ALIGN_DIRECTION_MAP: Record<string, AlignDirection> = {
+  left: 'left',
+  center: 'hcenter',
+  right: 'right',
+  top: 'top',
+  middle: 'vcenter',
+  bottom: 'bottom',
+};
+
+/* ── 一键排版（2.3）────────────────────────────────────── */
+
+/**
+ * 结构图节点类型集合：与 ShapePanel structure 分组（entity/relationship/boundary/
+ * selfContainedSystem/externalEntity/page）+ semantic-type-schema 架构语义类型
+ * （application/service/storage/database/queue/apiGateway/loadBalancer/
+ * externalSystem/user/network/cloud）合并，用于判定"图是否为结构图"。
+ */
+const STRUCTURE_NODE_TYPES = new Set<string>([
+  'entity', 'relationship', 'boundary', 'selfContainedSystem', 'externalEntity', 'page',
+  'application', 'service', 'storage', 'database', 'queue', 'apiGateway',
+  'loadBalancer', 'externalSystem', 'user', 'network', 'cloud',
+]);
+
+/**
+ * 结构图按架构层次排列（arch-004：用户→网关→服务→存储）。
+ * 映射为 ELK 层优先级（越大越靠上层），由布局引擎写入 layered.priority。
+ */
+function structureLayerPriority(type: string): number {
+  switch (type) {
+    // 用户/边界/入口 → 顶层
+    case 'user': case 'actor': case 'externalSystem': case 'externalEntity':
+    case 'network': case 'cloud': case 'boundary': case 'page':
+      return 100;
+    // 网关
+    case 'apiGateway': case 'loadBalancer':
+      return 80;
+    // 服务/实体 → 中间层
+    case 'application': case 'service': case 'queue': case 'entity':
+    case 'relationship': case 'selfContainedSystem':
+      return 50;
+    // 存储 → 底层
+    case 'storage': case 'database':
+      return 10;
+    default:
+      return 60;
+  }
+}
+
+/** 判定页面是否为结构图（结构/架构类节点占比 ≥ 50%） */
+function isStructureLike(nodes: NodeType[]): boolean {
+  if (nodes.length === 0) return false;
+  const structureCount = nodes.filter((t) => STRUCTURE_NODE_TYPES.has(t)).length;
+  return structureCount / nodes.length >= 0.5;
+}
+
+/** 从外部 graph 提取活动页（作为命令引擎的活动页引用） */
+function extractSinglePage(graph: any): Page | null {
+  if (!graph) return null;
+  if (Array.isArray(graph.pages) && graph.pages.length > 0) {
+    return graph.pages[0] as Page;
+  }
+  if (Array.isArray(graph.nodes) || Array.isArray(graph.edges)) {
+    return {
+      id: 'page_1',
+      name: '未命名',
+      nodes: (graph.nodes || []).map((n: any) => ({
+        id: n.id,
+        type: n.type ?? 'rect',
+        x: n.x ?? n.position?.x ?? 0,
+        y: n.y ?? n.position?.y ?? 0,
+        width: n.width ?? 120,
+        height: n.height ?? 60,
+        label: n.label ?? n.data?.label ?? '',
+        style: n.style ?? n.data?.style ?? {},
+        data: n.data ?? {},
+        edges: [],
+        groups: [],
+        zIndex: n.zIndex ?? 0,
+      })),
+      edges: graph.edges || [],
+      groups: [],
+      data: {},
+      viewport: { x: 0, y: 0, zoom: 1 },
+      background: '#fafafa',
+      grid: { visible: false, size: 20, type: 'dot' },
+    } as unknown as Page;
+  }
+  return null;
+}
+
+/** 从外部 graph 提取全部页面（2.4.1 多页文档；单页格式兼容） */
+function extractPages(graph: any): Page[] {
+  if (!graph) return [];
+  if (Array.isArray(graph.pages) && graph.pages.length > 0) {
+    return graph.pages as Page[];
+  }
+  const single = extractSinglePage(graph);
+  return single ? [single] : [];
+}
+
+/** 将命令引擎全部页面重建为外部 graph（保持原格式） */
+function rebuildGraph(orig: any, pages: Page[]): any {
+  if (orig && Array.isArray(orig.pages) && orig.pages.length > 0) {
+    return { ...orig, pages };
+  }
+  return { nodes: pages[0]?.nodes ?? [], edges: pages[0]?.edges ?? [] };
+}
+
+export default function FlowchartEditor({ graph, onChange, readOnly = false, docTitle, lockInfo, onSave, saving, saveMsg }: Props) {
   const [viewModel, setViewModel] = useState<{ nodes: any[]; edges: any[] }>({ nodes: [], edges: [] });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [lanes, setLanes] = useState<Lane[]>([]);
+  const [phases, setPhases] = useState<Phase[]>([]);
+  /** 图层列表（2.4.5，PPT 式显隐/锁定/排序） */
+  const [layers, setLayers] = useState<Layer[]>([]);
+  /** 多选节点 ID（框选/rubber-band；单选时仅一项） */
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  /** 当前选中的形状类型（用于左侧栏高亮） */
+  const [selectedType, setSelectedType] = useState<string | null>(null);
+  /** 个人组件库（2.4.4，localStorage 持久化） */
+  const [components, setComponents] = useState<LibraryComponent[]>([]);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   /** zrender 实例，由 CanvasStage 通过 onZrReady 回调注入 */
   const [zr, setZr] = useState<zrender.ZRenderType | undefined>();
+  /** 视觉校验结果 */
+  const [auditIssues, setAuditIssues] = useState<AuditIssue[] | null>(null);
+  /** 是否显示自动生成图例 */
+  const [showLegend, setShowLegend] = useState(true);
+  /** 一键排版执行中（防止连点） */
+  const [layouting, setLayouting] = useState(false);
   /** 画布变换状态（来自 CanvasStage 回调） */
   const [zoom, setZoom] = useState(1);
   const [originX, setOriginX] = useState(0);
@@ -37,23 +197,82 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [gridVisible, setGridVisible] = useState(true);
   const [gridSize, setGridSize] = useState(20);
 
-  // 将 graphData 转换为视图模型
+  /* ── 命令历史（undo/redo 中枢） ─────────────────────── */
+  const historyRef = useRef<CommandHistory | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const graphRef = useRef(graph);
+  graphRef.current = graph;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  /** 活动页面 ID（2.4.1 多页导航） */
+  const [activePageId, setActivePageId] = useState<string>('');
+  /** 面包屑导航栈（[根页, …, 当前页]） */
+  const [pageStack, setPageStack] = useState<{ id: string; name: string }[]>([]);
+  const pageStackRef = useRef(pageStack);
+  pageStackRef.current = pageStack;
+  /** 代码模式（M3-4）：CodePanel 显隐 */
+  const [showCode, setShow] = useState(false);
+  /** 导入弹窗 */
+  const [showImport, setShowImport] = useState(false);
+  /** 代码面板布局：below / split */
+  const [codePanelLayout, setCodePanelLayout] = useState<'below' | 'split'>('below');
+  /** 左侧栏折叠状态 */
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
+  /** 右侧栏折叠状态 */
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  /** 左侧栏宽度（px），默认 260 */
+  const [leftPanelWidth, setLeftPanelWidth] = useState(260);
+  /** 右侧栏宽度（px），默认 220 */
+  const [rightPanelWidth, setRightPanelWidth] = useState(220);
+
+  // 初始化命令历史：注册全部页面，订阅变更统一驱动 viewModel 与 onChange
   useEffect(() => {
-    if (!graph || !graph.pages || graph.pages.length === 0) {
-      // 尝试直接使用 nodes/edges 格式
-      setViewModel({
-        nodes: (graph.nodes || []).map((n: any) => ({
-          ...n,
-          data: n.data || { label: n.label, style: n.style },
-        })),
-        edges: graph.edges || [],
-      });
+    const pages = extractPages(graph);
+    if (historyRef.current) {
+      // 外部整体替换文档（如加载新文件）→ reset 历史并切换活动页
+      if (pages.length > 0 && pages[0] !== historyRef.current.currentPage) {
+        historyRef.current.reset(pages[0]!);
+        for (let i = 1; i < pages.length; i++) historyRef.current.registerPage(pages[i]!);
+        setActivePageId(pages[0]!.id);
+        setPageStack([{ id: pages[0]!.id, name: pages[0]!.name }]);
+        setViewModel(pageToView(pages[0]!));
+      }
       return;
     }
-
-    const page = graph.pages[0] as Page;
-    const vm = pageToView(page);
-    setViewModel(vm);
+    if (pages.length === 0) return;
+    const history = new CommandHistory(pages[0]!);
+    for (let i = 1; i < pages.length; i++) history.registerPage(pages[i]!);
+    history.subscribe((snap) => {
+      setCanUndo(snap.canUndo);
+      setCanRedo(snap.canRedo);
+      const current = history.currentPage;
+      setViewModel(pageToView(current));
+      setLanes(current.lanes ?? []);
+      setPhases(current.phases ?? []);
+      setLayers(current.layers ?? []);
+      // 面包屑修正：活动页不在栈顶时同步导航状态（含撤销注销子页的回退）
+      const top = pageStackRef.current[pageStackRef.current.length - 1];
+      if (top?.id !== current.id) {
+        const idx = pageStackRef.current.findIndex((p) => p.id === current.id);
+        setActivePageId(current.id);
+        if (idx >= 0) {
+          // 回退到栈中已有页面（面包屑点击 / 撤销注销子页）→ 截断栈
+          setPageStack(pageStackRef.current.slice(0, idx + 1));
+        } else {
+          // 进入新页面（创建子流程 / 双击子流程节点 / 跨页边）→ 追加到栈尾
+          setPageStack([...pageStackRef.current, { id: current.id, name: current.name }]);
+        }
+      }
+      onChangeRef.current?.(rebuildGraph(graphRef.current, history.getAllPages()));
+    });
+    historyRef.current = history;
+    setActivePageId(pages[0]!.id);
+    setPageStack([{ id: pages[0]!.id, name: pages[0]!.name }]);
+    setViewModel(pageToView(pages[0]!));
+    setLanes(pages[0]!.lanes ?? []);
+    setPhases(pages[0]!.phases ?? []);
+    setLayers(pages[0]!.layers ?? []);
   }, [graph]);
 
   // 挂载后立即读取容器实际尺寸，避免初始 0 尺寸导致 Ruler/Grid 不渲染
@@ -68,7 +287,43 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
 
   const handleSelect = useCallback((id: string | null) => {
     if (readOnly) return;
-    setSelectedId(id);
+    setSelectedIds(id ? [id] : []);
+  }, [readOnly]);
+
+  /** 从左侧栏选择形状类型（仅激活，不立即添加） */
+  const handleSelectType = useCallback((type: string) => {
+    setSelectedType(type);
+  }, []);
+
+  /** 从左侧栏添加形状到画布中心 */
+  const handleAddShape = useCallback((type: string) => {
+    const history = historyRef.current;
+    if (!history || readOnly) return;
+    const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const canvasCenter = { x: 400, y: 300 };
+    history.execute(
+      new AddNodeCommand(
+        {
+          id,
+          type: type as any,
+          x: canvasCenter.x - 60,
+          y: canvasCenter.y - 30,
+          width: 120,
+          height: 60,
+          label: '',
+          style: {},
+        },
+        `添加 ${type}`,
+      ),
+    );
+    setSelectedIds([id]);
+    setSelectedType(type);
+  }, [readOnly]);
+
+  /** 框选多选（CanvasStage onMultiSelect） */
+  const handleMultiSelect = useCallback((ids: string[]) => {
+    if (readOnly) return;
+    setSelectedIds(ids);
   }, [readOnly]);
 
   const handleDoubleClick = useCallback(() => {
@@ -117,66 +372,761 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     }
   }, []);
 
-  // 过滤已选中的节点
-  const selectedNodes: ViewNode[] = viewModel.nodes.filter((n: any) => n.id === selectedId) as ViewNode[];
+  // 过滤已选中的节点 / 连线（多选支持：selectedIds）
+  const selectedNodes: ViewNode[] = viewModel.nodes.filter((n: any) => selectedIds.includes(n.id)) as ViewNode[];
+  const selectedEdges: ViewEdge[] = viewModel.edges.filter((e: any) => selectedIds.includes(e.id)) as ViewEdge[];
 
-  // 命令处理（stub，后续接入命令引擎）
-  const handleCommand = useCallback((cmd: any) => {
-    if (cmd.type === 'DELETE') {
-      const nodeId = cmd.nodeId;
-      setViewModel(prev => ({
-        nodes: prev.nodes.filter((n: any) => n.id !== nodeId),
-        edges: prev.edges.filter((e: any) => e.source !== nodeId && e.target !== nodeId),
-      }));
-      if (selectedId === nodeId) setSelectedId(null);
-      onChange?.({
-        ...graph,
-        pages: [{
-          ...(graph.pages[0] || {}),
-          nodes: viewModel.nodes.filter((n: any) => n.id !== nodeId),
-          edges: viewModel.edges.filter((e: any) => e.source !== nodeId && e.target !== nodeId),
-        }],
+  // ── 图层派生（2.4.5）：隐藏层过滤 + 锁定层标记 + 叠放顺序 ───────────────
+  // 面板列表顶部 = 最顶层（最后绘制）；未入层节点恒在最顶（方便编辑）
+  const { renderNodes } = React.useMemo(() => {
+    const hiddenIds = new Set<string>();
+    const lockedIds = new Set<string>();
+    const rank = new Map<string, number>();
+    layers.forEach((l, idx) => {
+      l.nodes.forEach((nid) => {
+        rank.set(nid, layers.length - 1 - idx);
+        if (!l.visible) hiddenIds.add(nid);
+        if (l.locked) lockedIds.add(nid);
       });
-    }
-  }, [graph, onChange, selectedId, viewModel]);
-
-  const handleUpdateNode = useCallback((id: string, updates: Partial<{ label: string; style: any }>) => {
-    setViewModel(prev => ({
-      ...prev,
-      nodes: prev.nodes.map((n: any) => n.id === id ? { ...n, ...updates } : n),
-    }));
-    onChange?.({
-      ...graph,
-      pages: [{
-        ...(graph.pages[0] || {}),
-        nodes: viewModel.nodes.map((n: any) => n.id === id ? { ...n, ...updates } : n),
-      }],
     });
-  }, [graph, onChange, viewModel.nodes]);
+    const renderNodes = viewModel.nodes
+      .filter((n) => !hiddenIds.has(n.id))
+      .map((n) => ({ ...n, data: { ...n.data, locked: lockedIds.has(n.id) } }))
+      .sort((a, b) => (rank.get(a.id) ?? 100000) - (rank.get(b.id) ?? 100000));
+    return { renderNodes };
+  }, [viewModel.nodes, layers]);
+
+  // 命令处理：所有编辑操作进入 CommandHistory，支持 undo/redo
+  const handleCommand = useCallback((cmd: any) => {
+    const history = historyRef.current;
+    if (!history || !cmd || !cmd.type) return;
+    switch (cmd.type) {
+      case 'DELETE': {
+        const nodeId = cmd.nodeId;
+        if (!nodeId) return;
+        history.execute(new RemoveNodeCommand(nodeId), '删除节点');
+        setSelectedIds((prev) => (prev.includes(nodeId) ? prev.filter((id) => id !== nodeId) : prev));
+        break;
+      }
+      case 'ALIGN': {
+        const direction = ALIGN_DIRECTION_MAP[cmd.alignType];
+        if (!direction || !Array.isArray(cmd.nodeIds) || cmd.nodeIds.length < 2) return;
+        history.execute(new AlignCommand({ direction }, new Set(cmd.nodeIds)), `对齐（${cmd.alignType}）`);
+        break;
+      }
+      case 'DISTRIBUTE': {
+        if (!Array.isArray(cmd.nodeIds) || cmd.nodeIds.length < 3) return;
+        const direction = cmd.direction === 'vertical' ? 'vertical' : 'horizontal';
+        const distributeType = cmd.distributeType === 'center' ? 'center' : 'space';
+        history.execute(
+          new DistributeCommand({ direction, distributeType }, new Set(cmd.nodeIds)),
+          `等距分布（${direction}）`
+        );
+        break;
+      }
+      case 'UPDATE_EDGE': {
+        if (!cmd.edgeId) return;
+        history.execute(new UpdateEdgeCommand(cmd.edgeId, cmd.patch ?? {}), cmd.label ?? '更新连线属性');
+        break;
+      }
+      case 'DELETE_EDGE': {
+        if (!cmd.edgeId) return;
+        history.execute(new RemoveEdgeCommand(cmd.edgeId), '删除连线');
+        setSelectedIds((prev) => (prev.includes(cmd.edgeId) ? prev.filter((id) => id !== cmd.edgeId) : prev));
+        break;
+      }
+      case 'FORMAT_BRUSH': {
+        if (!cmd.sourceId) return;
+        const targetIds: string[] = Array.isArray(cmd.targetIds) ? cmd.targetIds : [];
+        if (targetIds.length === 0) break; // 仅激活，待 PropertyPanel 选择目标后带 targetIds 触发
+        history.execute(
+          new FormatBrushCommand({ sourceNodeId: cmd.sourceId, targetNodeIds: targetIds }, new Set(targetIds)),
+          '格式刷'
+        );
+        break;
+      }
+      default:
+        break;
+    }
+  }, []);
+
+  // 节点属性更新：label/data 走 UpdateNodeCommand，style 走 UpdateNodeStyleCommand（可合并）
+  const handleUpdateNode = useCallback((id: string, updates: Partial<{ label: string; style: any; data: any }>) => {
+    const history = historyRef.current;
+    if (!history || !id) return;
+    const cmds: Command[] = [];
+    if (updates.label !== undefined) {
+      cmds.push(new UpdateNodeCommand(id, { label: updates.label }));
+    }
+    if (updates.data !== undefined) {
+      cmds.push(new UpdateNodeCommand(id, { data: updates.data }));
+    }
+    if (updates.style) {
+      cmds.push(new UpdateNodeStyleCommand(id, updates.style));
+    }
+    if (cmds.length > 0) {
+      history.execute(cmds, '更新节点属性');
+    }
+  }, []);
+
+  // ── 图层管理（2.4.5：显隐/锁定/排序，走 UpdatePageCommand({layers})） ──────
+  const commitLayers = useCallback((next: Layer[], label: string) => {
+    const history = historyRef.current;
+    if (!history) return;
+    history.execute(new UpdatePageCommand({ layers: next }), label);
+  }, []);
+
+  const handleAddLayer = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    const existing = page.layers ?? [];
+    const layer: Layer = {
+      id: `l_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`,
+      name: `图层 ${existing.length + 1}`,
+      visible: true,
+      locked: false,
+      nodes: [],
+    };
+    commitLayers([...existing, layer], '新建图层');
+  }, [commitLayers]);
+
+  const handleRemoveLayer = useCallback((id: string) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    commitLayers((page.layers ?? []).filter((l) => l.id !== id), '删除图层');
+  }, [commitLayers]);
+
+  const handleRenameLayer = useCallback((id: string, name: string) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    commitLayers((page.layers ?? []).map((l) => (l.id === id ? { ...l, name } : l)), '重命名图层');
+  }, [commitLayers]);
+
+  const handleToggleVisible = useCallback((id: string) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    commitLayers((page.layers ?? []).map((l) => (l.id === id ? { ...l, visible: !l.visible } : l)), '显示/隐藏图层');
+  }, [commitLayers]);
+
+  const handleToggleLocked = useCallback((id: string) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    commitLayers((page.layers ?? []).map((l) => (l.id === id ? { ...l, locked: !l.locked } : l)), '锁定/解锁图层');
+  }, [commitLayers]);
+
+  const handleMoveLayer = useCallback((id: string, dir: 'up' | 'down') => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    const arr = page.layers ?? [];
+    const idx = arr.findIndex((l) => l.id === id);
+    const target = dir === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || target < 0 || target >= arr.length) return;
+    const next = [...arr];
+    [next[idx], next[target]] = [next[target]!, next[idx]!];
+    commitLayers(next, '调整图层顺序');
+  }, [commitLayers]);
+
+  const handleAddSelectedToLayer = useCallback((layerId: string) => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length === 0) return;
+    const page = history.currentPage;
+    commitLayers(
+      (page.layers ?? []).map((l) =>
+        l.id === layerId
+          ? { ...l, nodes: [...new Set([...l.nodes, ...selectedIds])] }
+          : l
+      ),
+      '加入图层',
+    );
+  }, [commitLayers, selectedIds]);
+
+  const handleRemoveNodeFromLayer = useCallback((layerId: string, nodeId: string) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    commitLayers(
+      (page.layers ?? []).map((l) =>
+        l.id === layerId ? { ...l, nodes: l.nodes.filter((n) => n !== nodeId) } : l
+      ),
+      '移出图层',
+    );
+  }, [commitLayers]);
+
+  // ── 组件库（2.4.4：存组件 / 插入 / 导出 .lsd / 导入 / 删除，localStorage 持久化） ──
+  const COMPONENTS_KEY = 'lsd-user-components';
+
+  const loadComponents = useCallback(() => {
+    try {
+      const raw = localStorage.getItem(COMPONENTS_KEY);
+      if (raw) setComponents(JSON.parse(raw));
+    } catch { /* 忽略损坏数据 */ }
+  }, []);
+
+  useEffect(() => { loadComponents(); }, [loadComponents]);
+
+  const persistComponents = useCallback((next: LibraryComponent[]) => {
+    setComponents(next);
+    try { localStorage.setItem(COMPONENTS_KEY, JSON.stringify(next)); } catch { /* 存储满等忽略 */ }
+  }, []);
+
+  const handleSaveComponent = useCallback((name: string) => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length === 0) return;
+    const page = history.currentPage;
+    const nodes = page.nodes.filter((n) => selectedIds.includes(n.id));
+    if (nodes.length === 0) return;
+    // 仅保留选中节点间的连线
+    const nodeIdSet = new Set(nodes.map((n) => n.id));
+    const edges = page.edges.filter((e) => nodeIdSet.has(e.from) && nodeIdSet.has(e.to));
+    const comp: LibraryComponent = {
+      id: `c_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`,
+      name,
+      nodes: JSON.parse(JSON.stringify(nodes)),
+      edges: JSON.parse(JSON.stringify(edges)),
+    };
+    persistComponents([...components, comp]);
+  }, [selectedIds, components, persistComponents]);
+
+  const handleInsertComponent = useCallback((comp: LibraryComponent) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    // 重新生成 ID（避免与画布已有节点冲突），位置平移到(80,80)起
+    const idMap = new Map<string, string>();
+    const gen = (prefix: 'n' | 'e') => `${prefix}_${Date.now().toString(36)}${Math.floor(Math.random() * 100000)}`;
+    const newNodes = comp.nodes.map((n) => {
+      const id = gen('n');
+      idMap.set(n.id, id);
+      return { ...n, id };
+    });
+    const minX = Math.min(...newNodes.map((n) => n.x), 0);
+    const minY = Math.min(...newNodes.map((n) => n.y), 0);
+    const placedNodes = newNodes.map((n) => ({ ...n, x: n.x - minX + 80, y: n.y - minY + 80 }));
+    const newEdges = comp.edges
+      .map((e) => {
+        const from = idMap.get(e.from);
+        const to = idMap.get(e.to);
+        if (!from || !to) return null;
+        return { ...e, id: gen('e'), from, to };
+      })
+      .filter((e): e is Edge => e !== null);
+    // 单个事务：先加节点再加连线，一次撤销
+    history.execute([
+      ...placedNodes.map((n) => new AddNodeCommand(n)),
+      ...newEdges.map((e) => new AddEdgeCommand(e)),
+    ], `插入组件 ${comp.name}`);
+  }, []);
+
+  const handleExportComponent = useCallback((comp: LibraryComponent) => {
+    const payload = {
+      schemaVersion: '1.0',
+      kind: 'lsd-component',
+      name: comp.name,
+      exportedAt: new Date().toISOString(),
+      nodes: comp.nodes,
+      edges: comp.edges,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${comp.name.replace(/\s+/g, '_')}.lsd`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleImportFile = useCallback((file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!parsed || !Array.isArray(parsed.nodes)) {
+          alert('不是有效的组件文件（缺少 nodes）');
+          return;
+        }
+        const comp: LibraryComponent = {
+          id: `c_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`,
+          name: parsed.name || '导入组件',
+          nodes: parsed.nodes,
+          edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+        };
+        persistComponents([...components, comp]);
+      } catch {
+        alert('组件文件解析失败');
+      }
+    };
+    reader.readAsText(file);
+  }, [components, persistComponents]);
+
+  const handleDeleteComponent = useCallback((id: string) => {
+    persistComponents(components.filter((c) => c.id !== id));
+  }, [components, persistComponents]);
+
+  // 拖拽移动结束：提交 UpdateNodeCommand（一次手势一条历史，可撤销）；泳道自动归属
+  const handleMoveNodes = useCallback((moves: NodeMove[]) => {
+    const history = historyRef.current;
+    if (!history || moves.length === 0) return;
+    const cmds: Command[] = moves
+      .filter((m) => m && m.id)
+      .map((m) => {
+        const patch: Record<string, unknown> = { x: m.x, y: m.y };
+        if (m.lane !== undefined) patch.lane = m.lane;
+        return new UpdateNodeCommand(m.id, patch);
+      });
+    if (cmds.length > 0) {
+      history.execute(cmds, '移动节点');
+    }
+  }, []);
+
+  // 自定义形状：注册成功后添加一个该类型的节点（进命令历史）
+  const handleAddCustomShape = useCallback((type: string, name: string, width: number, height: number) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    history.execute(
+      new AddNodeCommand(
+        {
+          id,
+          type: type as any,
+          x: 160,
+          y: 120,
+          width,
+          height,
+          label: name,
+          style: {},
+        },
+        `添加自定义形状 ${name}`,
+      ),
+    );
+    setSelectedIds([id]);
+  }, []);
+
+  // 端口拖出创建连线
+  const handleEdgeCreate = useCallback((conn: { source: string; sourceHandle?: string; target: string; targetHandle?: string }) => {
+    const history = historyRef.current;
+    if (!history) return;
+    connectToEdge(history, {
+      source: conn.source,
+      sourceHandle: conn.sourceHandle ?? null,
+      target: conn.target,
+      targetHandle: conn.targetHandle ?? null,
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    historyRef.current?.undo();
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    historyRef.current?.redo();
+  }, []);
+
+  // ── LSD 完整项目导出（2.4.1 多页面：pages 数组全部导出） ─────────────
+  const handleExportLsd = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    const orig = graphRef.current;
+    const meta = orig?.meta ?? {};
+    const doc: LsdDocument = {
+      schemaVersion: '1.0',
+      meta: {
+        id: meta.id ?? `doc_${Date.now().toString(36)}`,
+        name: meta.name ?? docTitle ?? '未命名文档',
+        createdAt: meta.createdAt ?? new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      pages: history.getAllPages(),
+    };
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(docTitle || 'diagram').replace(/\s+/g, '_')}.lsd`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [docTitle]);
+
+  // ── Mermaid 导出 ────────────────────────────────────────────────────────
+  const handleExportMermaid = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    const orig = graphRef.current;
+    const meta = orig?.meta ?? {};
+    const doc: LsdDocument = {
+      schemaVersion: '1.0',
+      meta: {
+        id: meta.id ?? `doc_${Date.now().toString(36)}`,
+        name: meta.name ?? docTitle ?? '未命名文档',
+        createdAt: meta.createdAt ?? new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      pages: history.getAllPages(),
+    };
+    const mermaidCode = lsdToMermaid(doc);
+    const blob = new Blob([mermaidCode], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(docTitle || 'diagram').replace(/\s+/g, '_')}.mmd`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [docTitle]);
+
+  // ── PlantUML 导出 ───────────────────────────────────────────────────────
+  const handleExportPlantUml = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    const orig = graphRef.current;
+    const meta = orig?.meta ?? {};
+    const doc: LsdDocument = {
+      schemaVersion: '1.0',
+      meta: {
+        id: meta.id ?? `doc_${Date.now().toString(36)}`,
+        name: meta.name ?? docTitle ?? '未命名文档',
+        createdAt: meta.createdAt ?? new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      pages: history.getAllPages(),
+    };
+    const plantUmlCode = lsdToPlantUml(doc);
+    const blob = new Blob([plantUmlCode], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(docTitle || 'diagram').replace(/\s+/g, '_')}.puml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [docTitle]);
+
+  // ── HTML 导出（M7-7.1.6） ─────────────────────────────────────────────────
+  const buildLsdDoc = useCallback((): LsdDocument | null => {
+    const history = historyRef.current;
+    if (!history) return null;
+    const orig = graphRef.current;
+    const meta = orig?.meta ?? {};
+    return {
+      schemaVersion: '1.0',
+      meta: {
+        id: meta.id ?? `doc_${Date.now().toString(36)}`,
+        name: meta.name ?? docTitle ?? '未命名文档',
+        createdAt: meta.createdAt ?? new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      pages: history.getAllPages(),
+    };
+  }, [docTitle]);
+
+  const handleExportHtml = useCallback(() => {
+    const doc = buildLsdDoc();
+    if (!doc) return;
+    downloadHtml(doc, { title: docTitle });
+  }, [docTitle, buildLsdDoc]);
+
+  const handleExportWord = useCallback(() => {
+    const doc = buildLsdDoc();
+    if (!doc) return;
+    downloadWord(doc, { title: docTitle });
+  }, [docTitle, buildLsdDoc]);
+
+  const handleExportPpt = useCallback(() => {
+    const doc = buildLsdDoc();
+    if (!doc) return;
+    downloadPptx(doc, { title: docTitle });
+  }, [docTitle, buildLsdDoc]);
+
+  const handleExportVisio = useCallback(() => {
+    const doc = buildLsdDoc();
+    if (!doc) return;
+    downloadVsdx(doc, { title: docTitle });
+  }, [docTitle, buildLsdDoc]);
+
+  const handleImportGraph = useCallback(async (graph: any, title: string) => {
+    const nextGraph = { ...graphRef.current, meta: { ...graphRef.current.meta, name: title } };
+    onChangeRef.current?.(nextGraph);
+  }, []);
+
+  // ── 工具栏排列/格式组（2.4 后补齐 UI 入口，命令层已就绪） ────────────
+
+  /** 代码 → 画布：整体替换文档并重置历史（等价于加载新文件） */
+  const handleApplyCode = useCallback((newDoc: LsdDocument) => {
+    const nextGraph = {
+      ...graphRef.current,
+      schemaVersion: '1.0',
+      meta: newDoc.meta,
+      pages: newDoc.pages,
+    };
+    onChangeRef.current?.(nextGraph);
+  }, []);
+
+  // ── 工具栏排列/格式组（2.4 后补齐 UI 入口，命令层已就绪） ────────────
+  const handleAlign = useCallback((direction: AlignDirection) => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length < 2) return;
+    history.execute(new AlignCommand({ direction }, new Set(selectedIds)), `对齐（${direction}）`);
+  }, [selectedIds]);
+
+  const handleDistribute = useCallback((direction: DistributeDirection) => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length < 3) return;
+    history.execute(
+      new DistributeCommand({ direction, distributeType: 'space' }, new Set(selectedIds)),
+      `等距分布（${direction}）`,
+    );
+  }, [selectedIds]);
+
+  /** 工具栏格式刷：选中 ≥2 节点时，第一个为源、其余为目标，直接执行 */
+  const handleToolbarFormatBrush = useCallback(() => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length < 2) return;
+    const sourceId = selectedIds[0]!;
+    const targetIds = selectedIds.slice(1);
+    history.execute(
+      new FormatBrushCommand({ sourceNodeId: sourceId, targetNodeIds: targetIds }, new Set(targetIds)),
+      '格式刷',
+    );
+  }, [selectedIds]);
+
+  /** 批量删除选中节点（连边一并删除，进历史；快捷键 Delete 触发） */
+  const handleDeleteSelected = useCallback(() => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length === 0) return;
+    history.execute(
+      selectedIds.map((id) => new RemoveNodeCommand(id)),
+      `删除 ${selectedIds.length} 个节点`,
+    );
+    setSelectedIds([]);
+  }, [selectedIds]);
+
+  // ── 键盘快捷键：Ctrl+Z 撤销 / Ctrl+Shift+Z、Ctrl+Y 重做 / Delete 删除 / Ctrl+S 保存 / Ctrl+A 全选 / Escape 取消 ──
+  useEffect(() => {
+    if (readOnly) return;
+    const handler = (e: KeyboardEvent) => {
+      // 文本输入（输入框/文本域/可编辑元素）中不拦截（Escape 除外）
+      const el = document.activeElement as HTMLElement | null;
+      const inTextInput = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+      if (inTextInput && e.key !== 'Escape') return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      // Ctrl+S / Cmd+S — 保存
+      if (mod && key === 's') {
+        e.preventDefault();
+        onSave?.();
+        return;
+      }
+
+      // Ctrl+A / Cmd+A — 全选（非文本输入时）
+      if (mod && key === 'a' && !inTextInput) {
+        e.preventDefault();
+        const allIds = viewModel.nodes.map((n: any) => n.id) as string[];
+        if (allIds.length > 0) setSelectedIds(allIds);
+        return;
+      }
+
+      // Escape — 取消选中
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelectedIds([]);
+        setContextMenu(null);
+        setAuditIssues(null);
+        return;
+      }
+
+      // Ctrl+Z 撤销 / Ctrl+Shift+Z、Ctrl+Y 重做
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) historyRef.current?.redo();
+        else historyRef.current?.undo();
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        historyRef.current?.redo();
+        return;
+      }
+
+      // Delete / Backspace 删除选中
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
+        e.preventDefault();
+        handleDeleteSelected();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [readOnly, selectedIds, handleDeleteSelected, onSave, viewModel]);
+
+  // ── 多页导航（2.4.1 跨页子流程） ──────────────────────────
+  /** 进入指定页面（子流程节点双击/⤴ 徽标/跨页边导航） */
+  const handleNavigatePage = useCallback((pageId: string) => {
+    const history = historyRef.current;
+    if (!history || !history.hasPage(pageId)) return;
+    history.switchPage(pageId);
+    // activePageId / pageStack 由 subscriber 统一修正（面包屑追加）
+  }, []);
+
+  /** 面包屑点击返回（subscriber 会自动截断栈到目标层级） */
+  const handleGoToPage = useCallback((index: number) => {
+    const history = historyRef.current;
+    if (!history) return;
+    const target = pageStack[index];
+    if (!target) return;
+    history.switchPage(target.id);
+  }, [pageStack]);
+
+  /** 创建子流程：选中节点 → 新建子页 + 搬片段 + 原位留子流程节点 → 跳转子页 */
+  const handleCreateSubflow = useCallback((name?: string) => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length === 0) return;
+    const page = history.currentPage;
+    const subflowName = name?.trim() || `子流程（${page.nodes.filter((n) => selectedIds.includes(n.id)).length} 节点）`;
+    const cmd = new CreateSubflowCommand({
+      nodeIds: [...selectedIds],
+      subflowName,
+      onPageRegistered: (child) => {
+        history.registerPage(child);
+        // 注册后立即跳转子页（面包屑由 subscriber 追加）
+        history.switchPage(child.id);
+      },
+      onPageUnregistered: (pageId) => {
+        history.unregisterPage(pageId);
+      },
+    });
+    history.execute(cmd, `创建子流程 ${subflowName}`);
+    setSelectedIds([]);
+  }, [selectedIds]);
+
+  // ── 右键菜单（2.4.1：创建子流程入口） ───────────────────
+  const [contextMenu, setContextMenu] = useState<{
+    pageX: number; pageY: number; x: number; y: number; nodeIds: string[];
+  } | null>(null);
+
+  const handleContextMenu = useCallback((info: { pageX: number; pageY: number; x: number; y: number; nodeIds: string[] }) => {
+    if (readOnly) return;
+    // 右键命中节点：若不在当前选中集则将其设为唯一选中（右键即选中）
+    if (info.nodeIds.length > 0) {
+      const hitId = info.nodeIds[0]!;
+      setSelectedIds((prev) => (prev.includes(hitId) ? prev : info.nodeIds));
+    }
+    setContextMenu(info);
+  }, [readOnly]);
+
+  const handleVisualAudit = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    if (!page) return;
+    const report = auditRender(page, canvasSize);
+    setAuditIssues(report.issues);
+  }, [canvasSize]);
+
+  /**
+   * 一键排版（2.3.1/2.3.3/2.3.4）：
+   * 1. elkjs 分层布局 + 交叉最小化（结构图附加 arch-004 层优先级）；
+   * 2. 正交边路由（对齐→直线，错位→折线，见 specs.ts 默认 orthogonal）；
+   * 3. render-audit 回退检查：布局后自检，异常项展示在报告面板。
+   * 整个排版作为一个命令进入历史，可一键撤销/重做。
+   */
+  const handleAutoLayout = useCallback(async () => {
+    const history = historyRef.current;
+    if (!history || layouting) return;
+    const page = history.currentPage;
+    if (!page || page.nodes.length === 0) return;
+
+    const structureLike = isStructureLike(page.nodes.map((n) => n.type));
+    const layerPriority = new Map<string, number>();
+    if (structureLike) {
+      for (const n of page.nodes) layerPriority.set(n.id, structureLayerPriority(n.type));
+    }
+
+    setLayouting(true);
+    try {
+      const result = await layoutPage(page, {
+        algorithm: 'elk-hierarchical',
+        edgeRouting: 'orthogonal',
+        snapToGrid: true,
+        gridSize: 20,
+        center: true,
+        layerPriority,
+      });
+
+      if (!result.success || result.nodePositions.size === 0) {
+        if (result.warnings.length > 0) console.warn('[一键排版]', result.warnings);
+        return;
+      }
+
+      const positions = new Map<string, { x: number; y: number }>();
+      for (const [id, pos] of result.nodePositions) {
+        positions.set(id, { x: pos.x, y: pos.y });
+      }
+      history.execute(new LayoutCommand(positions), '一键排版');
+
+      // render-audit 回退检查：布局后自检（重叠/溢出/边穿过节点等）
+      const report = auditRender(history.currentPage, canvasSize);
+      setAuditIssues(report.issues);
+    } finally {
+      setLayouting(false);
+    }
+  }, [layouting, canvasSize]);
+
+  // F3 快捷键触发视觉校验
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'F3') {
+        e.preventDefault();
+        handleVisualAudit();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [handleVisualAudit]);
+
+  // 面板拖拽调整宽度
+  useEffect(() => {
+    const handleLeftResize = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (typeof detail === 'number') setLeftPanelWidth(detail);
+    };
+    const handleRightResize = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (typeof detail === 'number') setRightPanelWidth(detail);
+    };
+    window.addEventListener('lsd-left-panel-resize', handleLeftResize);
+    window.addEventListener('lsd-right-panel-resize', handleRightResize);
+    return () => {
+      window.removeEventListener('lsd-left-panel-resize', handleLeftResize);
+      window.removeEventListener('lsd-right-panel-resize', handleRightResize);
+    };
+  }, []);
 
   if (readOnly) {
     return (
-      <div style={{ width: '100%', height: '100%', background: 'var(--lsd-bg)', position: 'relative' }}>
+      <div style={{ width: '100%', height: '100%', background: 'var(--lsd-bg)', display: 'flex', flexDirection: 'column' }}>
+        <LockBanner
+          isReadOnly
+          lockedBy={lockInfo?.lockedBy}
+          ttlSeconds={lockInfo?.ttlSeconds}
+        />
+        <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
         <CanvasStage
           nodes={viewModel.nodes}
           edges={viewModel.edges}
-          selectedId={null}
+          selectedIds={[]}
           onSelect={() => {}}
           onZrReady={handleZrReady}
           onZoomChange={handleZoomChange}
           onPanChange={handlePanChange}
           onSizeChange={handleSizeChange}
+          lanes={lanes}
+          phases={phases}
+          readOnly
         />
-        <div style={{
-          position: 'absolute', top: '50%', left: '50%',
-          transform: 'translate(-50%, -50%)',
-          padding: '12px 24px',
-          background: 'rgba(239, 68, 68, 0.2)',
-          border: '1px solid rgba(239, 68, 68, 0.4)',
-          borderRadius: 8, color: '#fca5a5', fontSize: 14,
-          pointerEvents: 'none',
-        }}>
-          🔒 只读模式
         </div>
       </div>
     );
@@ -186,17 +1136,83 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--lsd-bg)' }}>
       <MenuBar
         docTitle={docTitle}
-        onSave={() => {}}
-        onSaving={false}
-        onExport={() => {}}
-        onUndo={() => {}}
-        onRedo={() => {}}
+        onSave={onSave ?? (() => {})}
+        onSaving={saving ?? false}
+        saveMsg={saveMsg}
+        onExport={handleExportLsd}
+        onExportMermaid={handleExportMermaid}
+        onExportPlantUml={handleExportPlantUml}
+        onExportHtml={handleExportHtml}
+        onExportWord={handleExportWord}
+        onExportPpt={handleExportPpt}
+        onExportVisio={handleExportVisio}
+        onOpenImport={() => setShowImport(true)}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
         onBack={() => {}}
         zr={zr}
         nodes={viewModel.nodes}
         edges={viewModel.edges}
+        onVisualAudit={handleVisualAudit}
+        legendVisible={showLegend}
+        onToggleLegend={() => setShowLegend(v => !v)}
+        onAutoLayout={handleAutoLayout}
+        layouting={layouting}
+        selectionCount={selectedIds.length}
+        onAlign={handleAlign}
+        onDistribute={handleDistribute}
+        onFormatBrush={handleToolbarFormatBrush}
+        codeModeActive={showCode}
+        onToggleCodeMode={() => setShow(v => !v)}
+        codePanelLayout={codePanelLayout}
+        onToggleCodePanelLayout={() => setCodePanelLayout(v => v === 'below' ? 'split' : 'below')}
       />
-      <div ref={contentRef} style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+      {/* 主体区域：below 模式为 column（画布行在上、代码面板在下）；split 模式为 row（画布行在左、代码面板在右） */}
+      <div ref={contentRef} style={{
+        flex: 1,
+        position: 'relative',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: codePanelLayout === 'split' ? 'row' : 'column',
+      }}>
+        {/* 画布 + 左侧栏 + 右侧栏行（always rendered） */}
+        <div style={{ flex: 1, position: 'relative', minHeight: 0, display: 'flex', flexDirection: 'row' }}>
+        {/* 左侧栏：形状库（260px 默认宽度，可拖拽调整） */}
+        {!leftPanelCollapsed && (
+          <ShapePanel
+            onAddShape={handleAddShape}
+            currentType={selectedIds.length === 1 ? viewModel.nodes.find(n => n.id === selectedIds[0])?.type ?? null : null}
+            onSelectType={handleSelectType}
+            width={leftPanelWidth}
+            collapsed={leftPanelCollapsed}
+            onToggleCollapse={() => setLeftPanelCollapsed(true)}
+          />
+        )}
+        {leftPanelCollapsed && (
+          <div style={{ width: 36, flexShrink: 0, position: 'relative' }}>
+            <button
+              onClick={() => setLeftPanelCollapsed(false)}
+              style={{
+                position: 'absolute',
+                right: 0,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'var(--lsd-panel-solid)',
+                border: '1px solid var(--lsd-border)',
+                borderRadius: '0 4px 4px 0',
+                padding: '8px 4px',
+                cursor: 'pointer',
+                color: 'var(--lsd-text-muted)',
+                fontSize: 10,
+              }}
+              title="展开左侧栏"
+            >
+              ▶
+            </button>
+          </div>
+        )}
+        {/* 画布区（flex:1） */}
+        <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
         {/* 标尺 */}
         <Ruler
           zoom={zoom}
@@ -230,28 +1246,168 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           width={canvasSize.width}
           height={canvasSize.height}
         />
-        {/* 画布 */}
+        {/* 画布（renderNodes：隐藏层已过滤、锁定层已标记、已按层排序） */}
         <CanvasStage
-          nodes={viewModel.nodes}
+          nodes={renderNodes}
           edges={viewModel.edges}
-          selectedId={selectedId}
+          selectedIds={selectedIds}
           onSelect={handleSelect}
+          onMultiSelect={handleMultiSelect}
           onDoubleClick={handleDoubleClick}
+          onNavigatePage={handleNavigatePage}
+          onContextMenu={handleContextMenu}
           onZrReady={handleZrReady}
           onZoomChange={handleZoomChange}
           onPanChange={handlePanChange}
           onSizeChange={handleSizeChange}
+          gridSize={20}
+          onMoveCommit={handleMoveNodes}
+          onEdgeCreate={handleEdgeCreate}
+          lanes={lanes}
+          phases={phases}
+          showLegend={showLegend}
         />
-        {/* 属性面板 */}
-        <PropertyPanel
-          selectedNodes={selectedNodes}
-          edges={viewModel.edges}
-          graphData={{ nodes: viewModel.nodes, edges: viewModel.edges }}
-          colorPresets={['#FFFFFF', '#FEE2E2', '#FEF2F2', '#ECFDF5', '#EFF6FF', '#F5F3FF', '#FFF7ED', '#F0F9FF', '#1E293B', '#334155', '#475569', '#64748B', '#3B82F6', '#10B981', '#F59E0B', '#EF4444']}
-          onCommand={handleCommand}
-          onClearSelection={() => setSelectedId(null)}
-          onUpdateNode={handleUpdateNode}
+        {/* 页面面包屑（2.4.1：父页面 › 子流程 可点击返回） */}
+        {pageStack.length > 0 && (
+          <div style={{
+            position: 'absolute',
+            top: 34,
+            left: 8,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            padding: '3px 10px',
+            background: 'var(--lsd-panel-solid)',
+            border: '1px solid var(--lsd-border)',
+            borderRadius: 'var(--lsd-radius-sm)',
+            fontSize: 12,
+            color: 'var(--lsd-text-muted)',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+            zIndex: 50,
+            userSelect: 'none',
+          }}>
+            {pageStack.map((p, i) => {
+              const isLast = i === pageStack.length - 1;
+              return (
+                <React.Fragment key={p.id}>
+                  {i > 0 && <span style={{ margin: '0 2px', color: 'var(--lsd-text-muted)' }}>›</span>}
+                  <button
+                    onClick={() => handleGoToPage(i)}
+                    title={isLast ? '当前页面' : '返回此页面'}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      cursor: isLast ? 'default' : 'pointer',
+                      color: isLast ? 'var(--lsd-accent, #5fb7c4)' : 'var(--lsd-text-muted)',
+                      fontSize: 12,
+                      fontWeight: isLast ? 600 : 400,
+                      padding: '2px 4px',
+                    }}
+                  >
+                    {isLast && '📄 '}{p.name}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+        {/* 右键菜单（2.4.1：创建子流程） */}
+        {contextMenu && (
+          <ContextMenu
+            x={contextMenu.pageX}
+            y={contextMenu.pageY}
+            nodeIds={contextMenu.nodeIds}
+            selectedCount={selectedIds.length}
+            onCreateSubflow={handleCreateSubflow}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
+        {/* 视觉校验报告面板 */}
+        {auditIssues !== null && (
+          <ValidationReportPanel
+            auditIssues={auditIssues}
+            onClose={() => setAuditIssues(null)}
+          />
+        )}
+        {/* 自定义形状导入（浮动按钮） */}
+        {!readOnly && <CustomShapeImport onAdd={handleAddCustomShape} />}
+        {/* 导入弹窗（M8：Mermaid/PlantUML/LSD） */}
+        <ImportModal
+          isOpen={showImport}
+          onClose={() => setShowImport(false)}
+          onImport={handleImportGraph}
         />
+        </div>
+
+        {/* 右侧栏：属性面板（220px 默认宽度，可拖拽调整） */}
+        {!rightPanelCollapsed && (
+          <div style={{ flexShrink: 0, overflow: 'hidden' }}>
+            <PropertyPanel
+              selectedNodes={selectedNodes}
+              selectedEdges={selectedEdges}
+              edges={viewModel.edges}
+              graphData={{ nodes: viewModel.nodes, edges: viewModel.edges }}
+              colorPresets={['#FFFFFF', '#FEE2E2', '#FEF2F2', '#ECFDF5', '#EFF6FF', '#F5F3FF', '#FFF7ED', '#F0F9FF', '#1E293B', '#334155', '#475569', '#64748B', '#3B82F6', '#10B981', '#F59E0B', '#EF4444']}
+              onCommand={handleCommand}
+              onClearSelection={() => setSelectedIds([])}
+              onUpdateNode={handleUpdateNode}
+              width={rightPanelWidth}
+              collapsed={rightPanelCollapsed}
+              onToggleCollapse={() => setRightPanelCollapsed(true)}
+            />
+          </div>
+        )}
+        {rightPanelCollapsed && (
+          <div style={{ width: 36, flexShrink: 0, position: 'relative' }}>
+            <button
+              onClick={() => setRightPanelCollapsed(false)}
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'var(--lsd-panel-solid)',
+                border: '1px solid var(--lsd-border)',
+                borderRadius: '4px 0 0 4px',
+                padding: '8px 4px',
+                cursor: 'pointer',
+                color: 'var(--lsd-text-muted)',
+                fontSize: 10,
+              }}
+              title="展开右侧栏"
+            >
+              ◂
+            </button>
+          </div>
+        )}
+        </div>
+        {/* 代码模式（M3-4/3.3.2）：lsd ↔ Mermaid/PlantUML 双向转换面板 */}
+        {/* below 模式：行内末尾，height 由 CodePanel 内部控制 */}
+        {/* split 模式：独立列，与画布行并排，高度填满 contentRef */}
+        {showCode && (
+          <div style={{
+            borderTop: codePanelLayout === 'below' ? '2px solid #94a3b8' : undefined,
+            borderLeft: codePanelLayout === 'split' ? '2px solid #94a3b8' : undefined,
+            background: 'var(--lsd-bg, #f8fafc)',
+            flexShrink: 0,
+            ...(codePanelLayout === 'split'
+              ? {
+                  flex: '0 0 45%',
+                  minWidth: 320,
+                  display: 'flex',
+                  flexDirection: 'column',
+                }
+              : {}),
+          }}>
+            <CodePanel
+              doc={buildLsdDoc() ?? ({} as LsdDocument)}
+              onApply={handleApplyCode}
+              height={codePanelLayout === 'split' ? undefined : 280}
+              layout={codePanelLayout}
+              autoSync={true}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

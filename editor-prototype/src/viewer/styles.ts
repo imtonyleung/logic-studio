@@ -670,4 +670,16 @@ export const viewerCSS = `
 .ls-viewer-empty button:hover {
   background: var(--lsd-accent);
 }
+
+/* ============================================
+   Embed 模式 — iframe 嵌入专用
+   ============================================ */
+[data-embed="true"] .ls-viewer {
+  height: 100%;
+  overflow: hidden;
+}
+
+[data-embed="true"] .ls-viewer-main {
+  flex: 1;
+}
 `;

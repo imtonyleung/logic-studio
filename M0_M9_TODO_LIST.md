@@ -1,7 +1,7 @@
 # M0~M9 待办任务清单（按优先级）
 
-> 更新日期: 2026-08-27
-> 来源: docs/system-feature-audit-v1.md + M1~M9 完成报告
+> 更新日期: 2026-08-28
+> 来源: docs/system-feature-audit-v1.md + M1~M9 完成报告 + GLOBAL_PLAN_M0_M12.md
 
 ---
 
@@ -25,24 +25,27 @@
 - [x] PDF 导出（前端：`window.print()` + `@media print`）
 - [x] LSD 导出（后端 API + 前端下载）
 - [ ] SVG/PNG 后端 API（可选，当前纯前端方案已足够）
-- [ ] 渲染自检流水线（F3）
+- [ ] **渲染自检流水线（F3）** ← 今日待办：Editor.tsx 接入 auditRender() + F3 快捷键 + 工具栏按钮
 
-### P0-3: M6 协作锁后端实现
-- [ ] LockService 后端完整实现（当前只有接口骨架）
-- [ ] Redis TTL 租约机制（15min）
-- [ ] 冲突回传提示逻辑
-- [ ] 前端冲突 Modal 与后端对接
+### P0-3: M6 协作锁前端对接（✅ 08-29 完成）
+- [x] LockService 后端完整实现（Redis TTL 15min acquire/release/extend/heartbeat）
+- [x] LockController API 四端点（GET/POST/DELETE/PATCH）
+- [x] LockManager.tsx hook 已写好（acquire/release/heartbeat/polling）
+- [x] ConflictModal.tsx UI 已实现
+- [x] LockBanner.tsx 锁状态横幅已实现
+- [x] **Editor.tsx 接入 LockManager**（完整生命周期：acquire→heartbeat→release）
+- [x] **冲突回传提示逻辑**（acquire 失败 → ForbiddenException 解析 → ConflictModal）
 
 ---
 
 ## P1 — 核心用户体验（影响产品可用性）
 
 ### P1-1: M1 编辑器内核完善
-- [ ] 智能对齐算法（1.2.2，网格背景已有）
-- [ ] 正交连线路由（1.2.3，端口拖拽已有）
-- [ ] 标尺/参考线 UI（1.2.5，缩放平移已有）
-- [ ] 属性面板完善：填充/边框/字号（1.4.1）
-- [ ] 主题预设整合到编辑器（1.4.2）
+- [x] 智能对齐算法（1.2.2，网格背景已有）
+- [x] 正交连线路由（1.2.3，端口拖拽已有）
+- [x] 标尺/参考线 UI（1.2.5，缩放平移已有）
+- [x] 属性面板完善：填充/边框/字号（1.4.1）
+- [ ] 主题预设整合到编辑器（1.4.2，ThemeSelector 已写好但未接入编辑器 UI）
 
 ### P1-2: M3 右键菜单与基础交互
 - [ ] 右键上下文菜单（3.1.3）
@@ -65,12 +68,14 @@
 
 ## P2 — 重要功能（产品竞争力）
 
-### P2-1: M6 版本管理完整实现
-- [ ] 版本历史面板（6.2.1）
-- [ ] 版本对比 Delta 三视图（6.2.2）
-- [ ] 回滚恢复（6.2.3）
-- [ ] 版本命名与标签（6.2.4）
-- [ ] 操作审计日志（6.2.5）
+### P2-1: M6 版本管理完整实现（✅ 08-31 完成）
+- [x] 版本历史面板（6.2.1，VersionHistoryPanel）
+- [x] 版本对比 Delta 三视图（6.2.2，computeDelta + 对比入口）
+- [x] 回滚恢复（6.2.3，确认弹窗 + 新建回滚版本）
+- [x] 版本命名与标签（6.2.4，document_contents label/tags + PATCH meta）
+- [x] 操作审计日志（6.2.5，audit_logs 表 + 审计 Tab）
+- [x] 实时锁推送（6.3.1，RealtimeGateway WS 广播 + 前端降级轮询）
+- [x] **关键修复**：document_contents 版本累积（原 UPDATE 原地更新改 INSERT 新版本 + etag 去重）
 
 ### P2-2: M9 AI 路线闭环
 - [ ] Route A 完整流程：文档理解→AI出图→审核→用户修改（4.1.2~4.1.4）
