@@ -1,14 +1,13 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { RolesGuard } from './roles.guard';
-import { PermissionService } from './permission.service';
+import type { PermissionService } from './permission.service';
 import { ROLES_KEY } from './roles.decorator';
 
 describe('RolesGuard', () => {
   let guard: RolesGuard;
-  let permissionService: { getUserRole: ReturnType<typeof vi.fn> };
-  let reflector: { getAllAndOverride: ReturnType<typeof vi.fn> };
+  let permissionService: { getUserRole: jest.Mock };
+  let reflector: { getAllAndOverride: jest.Mock };
 
   const createContext = (user?: { userId: string }) => {
     const handler = () => {};
@@ -21,8 +20,8 @@ describe('RolesGuard', () => {
   };
 
   beforeEach(() => {
-    permissionService = { getUserRole: vi.fn() };
-    reflector = { getAllAndOverride: vi.fn() };
+    permissionService = { getUserRole: jest.fn() };
+    reflector = { getAllAndOverride: jest.fn() };
     guard = new RolesGuard(reflector as any, permissionService as any);
   });
 

@@ -54,6 +54,7 @@ const AUDIT_CODE_LABELS: Record<AuditCode, string> = {
   'text-overflow': '文本溢出',
   'node-collision': '节点碰撞',
   'edge-node-intersect': '连线穿节点',
+  'edge-crossing': '连线交叉',
   'low-contrast': '对比度低',
   'label-clipped': '标签裁剪',
   'overflow-boundary': '超出边界',

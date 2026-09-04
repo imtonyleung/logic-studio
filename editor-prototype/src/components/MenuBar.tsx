@@ -59,6 +59,10 @@ interface Props {
   onExportPpt?: (doc: LsdDocument) => void;
   /** Visio 导出回调（传入完整 LsdDocument） */
   onExportVisio?: (doc: LsdDocument) => void;
+  /** PNG 导出回调（打开分辨率弹窗） */
+  onExportPng?: () => void;
+  /** GIF 导出回调（打开分辨率弹窗） */
+  onExportGif?: () => void;
   /** 打开导入弹窗 */
   onOpenImport?: () => void;
   /** 打开 AI 助手弹窗 */
@@ -96,6 +100,8 @@ export function MenuBar({
   onExportWord,
   onExportPpt,
   onExportVisio,
+  onExportPng,
+  onExportGif,
   onOpenImport,
   onOpenAi,
 }: Props) {
@@ -115,20 +121,7 @@ export function MenuBar({
 
   const handlePNG = () => {
     setExportOpen(false);
-    if (!zr) return;
-    try {
-      const zrWithCanvas = zr as unknown as {
-        getRenderedCanvas: (opts: { pixelRatio: number; backgroundColor: string }) => HTMLCanvasElement;
-      };
-      // 导出画布底色固定浅色，不随 UI 主题漂移（导出口径）
-      const canvas = zrWithCanvas.getRenderedCanvas({ pixelRatio: 2, backgroundColor: '#F2F4F7' });
-      const link = document.createElement('a');
-      link.download = `${(docTitle || 'diagram').replace(/\s+/g, '_')}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-    } catch (err) {
-      console.error('PNG 导出失败:', err);
-    }
+    onExportPng?.();
   };
 
   const handleSVG = () => {
@@ -257,6 +250,9 @@ export function MenuBar({
               <div style={styles.dropdown}>
                 <button style={styles.dropItem} onClick={handlePNG} disabled={!zr}>
                   🖼 PNG（当前视口）{!zr && ' · 画布未就绪'}
+                </button>
+                <button style={styles.dropItem} onClick={() => { setExportOpen(false); onExportGif?.(); }} disabled={!zr}>
+                  🎬 GIF（循环动画）{!zr && ' · 画布未就绪'}
                 </button>
                 <button style={styles.dropItem} onClick={handleSVG}>
                   ✦ SVG（矢量全图）

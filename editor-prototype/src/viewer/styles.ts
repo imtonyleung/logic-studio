@@ -641,6 +641,216 @@ export const viewerCSS = `
   color: var(--lsd-text);
 }
 
+/* ============================================
+   演示故事 — B4 手动编排 UI
+   ============================================ */
+.ls-story-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ls-story-header .ls-story-edit-btn {
+  background: var(--lsd-border);
+  border: 1px solid var(--lsd-border-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  color: var(--lsd-text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ls-story-header .ls-story-edit-btn:hover {
+  background: var(--lsd-border-strong);
+  color: var(--lsd-text);
+}
+
+.ls-story-header .ls-story-edit-btn.dirty {
+  border-color: var(--lsd-accent);
+  color: var(--lsd-accent);
+}
+
+.ls-story-header .ls-story-edit-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ls-story-tag {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--lsd-accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.ls-story-tag-auto {
+  background: var(--lsd-border-strong);
+  color: var(--lsd-text-muted);
+}
+
+.ls-story-toolbar {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--lsd-border);
+  background: var(--lsd-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ls-story-toolbar-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ls-story-tool-btn {
+  flex: 1;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--lsd-panel-solid);
+  border: 1px solid var(--lsd-border-strong);
+  color: var(--lsd-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ls-story-tool-btn.primary {
+  background: var(--lsd-accent);
+  border-color: var(--lsd-accent);
+  color: #fff;
+}
+
+.ls-story-tool-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ls-story-toolbar-hint {
+  font-size: 11px;
+  color: var(--lsd-text-muted);
+}
+
+.ls-story-toolbar-hint kbd {
+  padding: 1px 5px;
+  background: var(--lsd-border-strong);
+  border-radius: 3px;
+  font-family: var(--lsd-font-mono);
+  font-size: 10px;
+}
+
+.ls-story-save-msg {
+  padding: 6px 12px;
+  background: var(--lsd-accent);
+  color: #fff;
+  font-size: 12px;
+  border-bottom: 1px solid var(--lsd-border);
+}
+
+.ls-story-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--lsd-text-muted);
+  font-size: 13px;
+}
+
+.ls-chapter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ls-chapter-title-input {
+  flex: 1;
+  background: var(--lsd-panel-solid);
+  border: 1px solid var(--lsd-border-strong);
+  border-radius: 4px;
+  color: var(--lsd-text);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 6px;
+  outline: none;
+  min-width: 0;
+}
+
+.ls-chapter-title-input:focus {
+  border-color: var(--lsd-accent);
+}
+
+.ls-chapter-desc-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--lsd-panel-solid);
+  border: 1px solid var(--lsd-border-strong);
+  border-radius: 4px;
+  color: var(--lsd-text);
+  font-size: 12px;
+  padding: 4px 6px;
+  margin-bottom: 8px;
+  outline: none;
+  resize: vertical;
+  font-family: var(--lsd-font-sans);
+}
+
+.ls-chapter-desc-input:focus {
+  border-color: var(--lsd-accent);
+}
+
+.ls-chapter-desc-input::placeholder,
+.ls-chapter-title-input::placeholder {
+  color: var(--lsd-text-muted);
+}
+
+.ls-chapter .ls-chapter-del {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  opacity: 0.6;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.ls-chapter .ls-chapter-del:hover {
+  opacity: 1;
+  background: var(--lsd-border-strong);
+}
+
+.ls-chapter-count {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--lsd-text-muted);
+}
+
+/* 播放时 .active 章节内部可编辑控件的可读性（active 背景为 accent） */
+.ls-chapter.active .ls-chapter-title-input,
+.ls-chapter.active .ls-chapter-desc-input {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #fff;
+}
+
+.ls-chapter.active .ls-chapter-title-input::placeholder,
+.ls-chapter.active .ls-chapter-desc-input::placeholder {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* active 章节（accent 底）上的静态文字统一白字保证可读 */
+.ls-chapter.active .ls-chapter-title,
+.ls-chapter.active .ls-chapter-desc,
+.ls-chapter.active .ls-chapter-node,
+.ls-chapter.active .ls-chapter-count {
+  color: #fff;
+}
+
+.ls-chapter.active .ls-chapter-node {
+  background: rgba(255, 255, 255, 0.2);
+}
+
 .ls-viewer-loading,
 .ls-viewer-empty {
   display: flex;

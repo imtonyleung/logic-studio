@@ -98,6 +98,18 @@ export class AiController {
     return result;
   }
 
+  // ── Refine: 携带质检 issues 清单，让 AI 有界重生成 ──
+
+  @Post('refine')
+  async refine(@Request() req, @Body() body: { graphData: any; issues: Array<{ code: string; severity: string; message: string }>; previousAttempts?: number }) {
+    if (!body.graphData || !body.issues) {
+      throw new BadRequestException('graphData and issues are required');
+    }
+    const result = await this.aiService.refine(req.user.userId, body.graphData, body.issues, body.previousAttempts ?? 0);
+    if (!result.success && result.error) throw new BadRequestException(result.error);
+    return result;
+  }
+
   // ── Chat ──
 
   @Post('chat')

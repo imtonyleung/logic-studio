@@ -23,6 +23,30 @@ export interface LsdDocument {
   versionHistory?: VersionHistory;
   /** 文档全局设置（可选） */
   settings?: DocumentSettings;
+  /** 演示故事（可选，v1.2 引入）：手动编排的章节序列，随 .lsd 持久化、分享回放可用 */
+  story?: DocumentStory;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 演示故事（NetDraw Journey 借鉴）
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface DocumentStory {
+  /** 章节列表，播放顺序即数组顺序 */
+  chapters: StoryChapter[];
+  /** 是否已由用户手动编排/调整过（false 表示仍是自动生成草稿） */
+  edited?: boolean;
+}
+
+export interface StoryChapter {
+  /** 章节唯一 ID */
+  id: string;
+  /** 章节标题（如「第 1 步：用户登录」） */
+  title: string;
+  /** 本步骤高亮/讲解的节点 ID 列表（保持顺序） */
+  nodes: string[];
+  /** 旁白文案（可选，回放时展示） */
+  description?: string;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -172,7 +196,18 @@ export type NodeType =
   | 'lifeseline'
   // 系统上下文图
   | 'selfContainedSystem'
-  | 'externalEntity';
+  | 'externalEntity'
+  // B6 v1.2：系统边界/区域容器（虚线圆角容器 + 顶部标签，用于结构图分区示意）
+  | 'zone'
+  // C7 v1.3：网络安全/系统架构素材（NetDraw 借鉴，配色对齐 --lsd-sem-* 语义色族；
+  //          卡片底 = 语义色，内置白色线稿图标，用于网络拓扑/安全分区图）
+  | 'internet'
+  | 'firewall'
+  | 'router'
+  | 'switch'
+  | 'server'
+  | 'laptop'
+  | 'phone';
 
 export interface Node {
   /** 节点唯一 ID，前缀 n_ */

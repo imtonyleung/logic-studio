@@ -5,10 +5,20 @@
  * - Route A: 上传文档（.txt/.md/.docx）→ AI 生成流程图
  * - Route B: 输入指令 → AI 修改现有图 → Diff 对比 → 用户确认
  * - AI 审核: 分析当前图 → 展示问题列表 → 用户确认修复
+ *
+ * 质量门（P2 借鉴 fireworks 方法论）：
+ * - Route A/B 结果自动跑三层校验（结构 + 语义 + 几何 lint）
+ * - 质量问题展示在面板中，用户可一键「修复质量问题」
+ * - 修复走后端 refine 端点，有界重生成（≤2 轮），诚实声明写入 meta
  */
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import { api } from '../api';
+import { validateDocument } from '../model/validate';
+import { validateSemantics } from '../model/semantic-validator';
+import { lintGeometry } from '../render/geometry-lint';
+import { pageToView } from '../bridge/to-view';
 import type { LsdDocument } from '../model/types';
+import type { AuditIssue } from '../model/render-audit';
 
 interface Props {
   graphData: LsdDocument;
@@ -37,6 +47,12 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
   const [auditResult, setAuditResult] = useState<{ issues: any[]; summary: any; suggestions: string[] } | null>(null);
   const [auditApplied, setAuditApplied] = useState(false);
 
+  // Quality Gate state (P2: 三层校验结果)
+  const [qualityIssues, setQualityIssues] = useState<AuditIssue[]>([]);
+  const [qualityRefining, setQualityRefining] = useState(false);
+  const [qualityRefineCount, setQualityRefineCount] = useState(0);
+  const [qualityRefineFeedback, setQualityRefineFeedback] = useState<string | null>(null);
+
   const canApply = activeTab === 'route-a' ? routeAResult : activeTab === 'route-b' ? routeBResult : false;
 
   // ── Route A ─────────────────────────────────────────────────────────────
@@ -48,7 +64,7 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
     try {
       const result = await api.ai.importFile(routeAFile);
       if (result.data?.pages) {
-        setRouteAResult(result.data as LsdDocument);
+        handleRouteAResult(result.data as LsdDocument); // 自动跑三层质量门（结构+语义+几何）
       } else {
         alert(result.error || '导入失败，请检查文件格式');
       }
@@ -69,7 +85,7 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
     try {
       const result = await api.ai.routeB(graphData, routeBInstruction);
       if (result.data?.pages) {
-        setRouteBResult(result.data as LsdDocument);
+        handleRouteBResult(result.data as LsdDocument); // 自动跑三层质量门
         setRouteBDiff(computeDiff(graphData, result.data as LsdDocument));
       } else {
         alert(result.error || 'AI 处理失败');
@@ -100,6 +116,110 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
       setAuditRunning(false);
     }
   };
+
+  // ── Quality Gate（P2: 三层校验 + refine 修复） ─────────────────────────
+
+  /** 对 LsdDocument 跑三层校验，返回前端质量 issues */
+  const runQualityGate = useCallback((doc: LsdDocument): AuditIssue[] => {
+    const issues: AuditIssue[] = [];
+    try {
+      // 1. 结构校验
+      const struct = validateDocument(doc);
+      if (!struct.valid) {
+        for (const err of struct.errors) {
+          issues.push({ code: 'node-collision' as any, severity: 'error', message: err.message, path: err.path ?? 'document', affectedIds: [] });
+        }
+      }
+      // 2. 语义校验
+      if (doc.pages?.[0]) {
+        const semantic = validateSemantics(doc.pages[0]);
+        if (semantic.issues) {
+          for (const iss of semantic.issues) {
+            issues.push({ code: 'node-collision' as any, severity: iss.severity, message: iss.message, path: iss.path, affectedIds: iss.affectedIds ?? [] });
+          }
+        }
+      }
+      // 3. 几何 lint
+      if (doc.pages?.[0]) {
+        const { nodes, edges } = pageToView(doc.pages[0]);
+        const geom = lintGeometry(nodes, edges);
+        if (geom.issues) {
+          for (const iss of geom.issues) {
+            issues.push(iss);
+          }
+        }
+      }
+    } catch (e) {
+      // 校验器异常不影响生成结果显示
+      console.warn('Quality Gate error:', e);
+    }
+    return issues;
+  }, []);
+
+  /** 自动在 Route A 结果上跑质量门 */
+  const handleRouteAResult = useCallback((result: LsdDocument) => {
+    setRouteAResult(result);
+    const issues = runQualityGate(result);
+    setQualityIssues(issues);
+    setQualityRefineCount(0);
+    setQualityRefineFeedback(null);
+  }, [runQualityGate]);
+
+  /** 自动在 Route B 结果上跑质量门 */
+  const handleRouteBResult = useCallback((result: LsdDocument) => {
+    setRouteBResult(result);
+    const issues = runQualityGate(result);
+    setQualityIssues(issues);
+    setQualityRefineCount(0);
+    setQualityRefineFeedback(null);
+  }, [runQualityGate]);
+
+  /** 修复质量问题：携带 issue 清单走后端 refine 端点，≤2 轮 */
+  const handleRefineQuality = useCallback(async () => {
+    if (qualityRefining) return;
+    if (qualityRefineCount >= 2) return; // 有界修复上限（≤2 轮）
+    const currentData = activeTab === 'route-a' ? routeAResult : routeBResult;
+    if (!currentData) return;
+
+    setQualityRefining(true);
+    setQualityRefineFeedback(null);
+    try {
+      const result = await api.ai.refine(
+        currentData,
+        qualityIssues.map((i) => ({ code: i.code, severity: i.severity, message: i.message })),
+        qualityRefineCount,
+      );
+      if (result.data?.pages) {
+        const refined = result.data as LsdDocument;
+        const newIssues = runQualityGate(refined);
+        const newCount = qualityRefineCount + 1;
+        setQualityRefineCount(newCount);
+
+        if (activeTab === 'route-a') {
+          setRouteAResult(refined);
+        } else {
+          setRouteBResult(refined);
+        }
+        setQualityIssues(newIssues);
+
+        // 手动逐轮修复：每点一次走一轮；无 setTimeout 自动续轮
+        // （自动续轮会因闭包捕获旧 qualityRefineCount 而无限循环烧 token）
+        if (newIssues.length === 0) {
+          setQualityRefineFeedback('✅ 质量问题已全部修复');
+        } else if (newCount >= 2) {
+          setQualityRefineFeedback(`⚠️ 已尝试 ${newCount} 轮修复，剩余 ${newIssues.length} 项无法自动修复，请人工检查后手动调整`);
+        } else {
+          setQualityRefineFeedback(`🔄 第 ${newCount} 轮完成，剩余 ${newIssues.length} 项，可再次点击「修复质量问题」继续`);
+        }
+      } else {
+        setQualityRefineFeedback(result.error || '修复失败');
+      }
+    } catch (e) {
+      setQualityRefineFeedback(`修复出错: ${(e as Error).message}`);
+    } finally {
+      setQualityRefining(false);
+    }
+  }, [activeTab, routeAResult, routeBResult, qualityIssues, qualityRefineCount, qualityRefining, runQualityGate]);
 
   // ── Diff computation ────────────────────────────────────────────────────
 
@@ -176,6 +296,15 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
               running={auditRunning}
               result={auditResult}
               onAudit={handleAudit}
+            />
+          )}
+          {((activeTab === 'route-a' && routeAResult) || (activeTab === 'route-b' && routeBResult)) && (
+            <QualityGatePanel
+              issues={qualityIssues}
+              refining={qualityRefining}
+              refineCount={qualityRefineCount}
+              feedback={qualityRefineFeedback}
+              onRefine={handleRefineQuality}
             />
           )}
         </div>
@@ -350,6 +479,85 @@ function AuditTab({ running, result, onAudit }: AuditTabProps) {
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Quality Gate Panel（P2: 三层校验结果展示 + 有界修复入口）──────────────
+
+interface QualityGatePanelProps {
+  issues: AuditIssue[];
+  refining: boolean;
+  refineCount: number;
+  feedback: string | null;
+  onRefine: () => void;
+}
+
+function QualityGatePanel({ issues, refining, refineCount, feedback, onRefine }: QualityGatePanelProps) {
+  const severityColor: Record<string, string> = {
+    error: 'var(--lsd-sem-security, #E5484D)',
+    warning: 'var(--lsd-sem-cloud, #F59E0B)',
+    info: 'var(--lsd-sem-frontend, #5fb7c4)',
+  };
+  const errs = issues.filter((i) => i.severity === 'error').length;
+  const warns = issues.filter((i) => i.severity === 'warning').length;
+  const infos = issues.filter((i) => i.severity === 'info').length;
+
+  // 无任何问题：绿条通过，不展示修复按钮
+  if (issues.length === 0) {
+    return (
+      <div style={styles.qualityPanel}>
+        <div style={{ ...styles.resultHeader, color: 'var(--lsd-sem-success, #10B981)' }}>
+          🛡️ 质量门通过
+        </div>
+        <div style={styles.qualityMeta}>结构 / 语义 / 几何三层校验无 error、无 warning。可点击下方「应用修改」。</div>
+      </div>
+    );
+  }
+
+  const reachedLimit = refineCount >= 2;
+
+  return (
+    <div style={styles.qualityPanel}>
+      <div style={styles.qualityHeader}>
+        <span>🛡️ 质量门（三层校验：结构 / 语义 / 几何）</span>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>
+          <span style={{ color: severityColor['error'] }}>🔴 {errs} </span>
+          <span style={{ color: severityColor['warning'] }}>🟡 {warns} </span>
+          <span style={{ color: severityColor['info'] }}>🔵 {infos}</span>
+        </span>
+      </div>
+      <div style={styles.qualityList}>
+        {issues.map((iss, i) => (
+          <div
+            key={i}
+            style={{ ...styles.issueCard, borderLeft: `4px solid ${severityColor[iss.severity] ?? '#94a3b8'}` }}
+          >
+            <div style={styles.issueMessage}>
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: severityColor[iss.severity] ?? '#94a3b8',
+                  textTransform: 'uppercase',
+                  marginRight: 8,
+                }}
+              >
+                {iss.severity}
+              </span>
+              {iss.message}
+            </div>
+          </div>
+        ))}
+      </div>
+      {feedback && <div style={styles.qualityFeedback}>{feedback}</div>}
+      <button
+        style={{ ...styles.refineBtn, ...(refining || reachedLimit ? styles.disabledBtn : {}) }}
+        onClick={onRefine}
+        disabled={refining || reachedLimit}
+      >
+        {refining ? 'AI 修复中...' : reachedLimit ? '已达修复上限（2 轮）' : `修复质量问题（第 ${refineCount + 1}/2 轮）`}
+      </button>
     </div>
   );
 }
@@ -587,6 +795,50 @@ const styles: Record<string, React.CSSProperties> = {
     background: 'var(--lsd-accent, #5fb7c4)',
     color: '#fff',
     fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  qualityPanel: {
+    padding: '16px',
+    background: 'var(--lsd-bg-subtle, #f8fafc)',
+    borderRadius: 'var(--lsd-radius-sm, 8px)',
+    border: '1px solid var(--lsd-border, #e2e8f0)',
+    marginTop: 16,
+  },
+  qualityHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    fontSize: 13,
+    fontWeight: 600,
+    color: 'var(--lsd-text, #1e293b)',
+    marginBottom: 10,
+  },
+  qualityMeta: {
+    fontSize: 13,
+    color: 'var(--lsd-text-muted, #64748b)',
+    marginTop: 4,
+  },
+  qualityList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    marginBottom: 10,
+    maxHeight: 160,
+    overflowY: 'auto',
+  },
+  qualityFeedback: {
+    fontSize: 13,
+    marginBottom: 10,
+    color: 'var(--lsd-text, #1e293b)',
+  },
+  refineBtn: {
+    padding: '8px 16px',
+    borderRadius: 'var(--lsd-radius-sm, 8px)',
+    border: 'none',
+    background: 'var(--lsd-accent, #5fb7c4)',
+    color: '#fff',
+    fontSize: 13,
     fontWeight: 600,
     cursor: 'pointer',
   },

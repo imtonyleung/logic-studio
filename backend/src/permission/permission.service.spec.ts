@@ -1,11 +1,10 @@
 import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PermissionService } from './permission.service';
 
-// Mock pg module — vitest vi.mock factory must return a plain object, not a class constructor
-const mockQuery = vi.fn();
-vi.mock('pg', () => ({
+// Mock pg module — jest.mock hoists above imports; use mock-prefixed var allowed in factory.
+const mockQuery = jest.fn();
+jest.mock('pg', () => ({
   Client: class MockClient {
     connect() { return Promise.resolve(); }
     query(...args: any[]) { return mockQuery(...args); }

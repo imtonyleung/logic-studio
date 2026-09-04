@@ -1,0 +1,372 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "netsec_dmz_2026",
+    "name": "企业网络安全分区架构",
+    "description": "C7 叙事示例：互联网 → 边界安全区 → DMZ 隔离区/核心数据区，演示 zone 容器与安全素材。",
+    "createdAt": "2026-09-02T00:00:00.000Z",
+    "updatedAt": "2026-09-02T00:00:00.000Z",
+    "author": "Logic Studio 素材示例",
+    "tags": [
+      "C7",
+      "网络安全",
+      "网络拓扑"
+    ],
+    "icon": "shield"
+  },
+  "pages": [
+    {
+      "id": "page1",
+      "name": "企业网络安全分区架构",
+      "nodes": [
+        {
+          "id": "z_office",
+          "type": "zone",
+          "x": 40,
+          "y": 40,
+          "width": 330,
+          "height": 280,
+          "label": "办公终端区",
+          "style": {
+            "fillColor": "rgba(148,163,184,0.10)",
+            "strokeColor": "#94a3b8",
+            "strokeDashArray": "6,4",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textAlign": "left",
+            "fontColor": "#64748b"
+          }
+        },
+        {
+          "id": "n_laptop",
+          "type": "laptop",
+          "x": 85,
+          "y": 110,
+          "width": 156,
+          "height": 88,
+          "label": "员工笔记本",
+          "style": {
+            "fillColor": "#3e8c97",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "n_phone",
+          "type": "phone",
+          "x": 160,
+          "y": 205,
+          "width": 120,
+          "height": 100,
+          "label": "移动终端",
+          "style": {
+            "fillColor": "#6e68a8",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "n_internet",
+          "type": "internet",
+          "x": 40,
+          "y": 400,
+          "width": 148,
+          "height": 96,
+          "label": "互联网",
+          "style": {
+            "fillColor": "#b08a3e",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "z_border",
+          "type": "zone",
+          "x": 460,
+          "y": 40,
+          "width": 300,
+          "height": 720,
+          "label": "边界安全区",
+          "style": {
+            "fillColor": "rgba(148,163,184,0.10)",
+            "strokeColor": "#94a3b8",
+            "strokeDashArray": "6,4",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textAlign": "left",
+            "fontColor": "#64748b"
+          }
+        },
+        {
+          "id": "n_firewall",
+          "type": "firewall",
+          "x": 494,
+          "y": 110,
+          "width": 132,
+          "height": 104,
+          "label": "边界防火墙",
+          "style": {
+            "fillColor": "#b05e76",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "n_router",
+          "type": "router",
+          "x": 486,
+          "y": 340,
+          "width": 148,
+          "height": 92,
+          "label": "核心路由器",
+          "style": {
+            "fillColor": "#b06e45",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "n_switch",
+          "type": "switch",
+          "x": 486,
+          "y": 590,
+          "width": 148,
+          "height": 88,
+          "label": "核心交换机",
+          "style": {
+            "fillColor": "#5c6b7e",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "z_dmz",
+          "type": "zone",
+          "x": 840,
+          "y": 40,
+          "width": 430,
+          "height": 330,
+          "label": "DMZ 隔离区",
+          "style": {
+            "fillColor": "rgba(148,163,184,0.10)",
+            "strokeColor": "#94a3b8",
+            "strokeDashArray": "6,4",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textAlign": "left",
+            "fontColor": "#64748b"
+          }
+        },
+        {
+          "id": "n_web",
+          "type": "server",
+          "x": 900,
+          "y": 140,
+          "width": 132,
+          "height": 100,
+          "label": "Web 服务器",
+          "style": {
+            "fillColor": "#4e8e74",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "n_mail",
+          "type": "server",
+          "x": 1090,
+          "y": 140,
+          "width": 132,
+          "height": 100,
+          "label": "邮件服务器",
+          "style": {
+            "fillColor": "#4e8e74",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "z_core",
+          "type": "zone",
+          "x": 840,
+          "y": 430,
+          "width": 430,
+          "height": 350,
+          "label": "核心数据区",
+          "style": {
+            "fillColor": "rgba(148,163,184,0.10)",
+            "strokeColor": "#94a3b8",
+            "strokeDashArray": "6,4",
+            "strokeWidth": 1.5,
+            "fontSize": 13,
+            "textAlign": "left",
+            "fontColor": "#64748b"
+          }
+        },
+        {
+          "id": "n_db",
+          "type": "server",
+          "x": 900,
+          "y": 540,
+          "width": 132,
+          "height": 100,
+          "label": "数据库服务器",
+          "style": {
+            "fillColor": "#4e8e74",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        },
+        {
+          "id": "n_backup",
+          "type": "server",
+          "x": 1090,
+          "y": 540,
+          "width": 132,
+          "height": 100,
+          "label": "备份存储",
+          "style": {
+            "fillColor": "#4e8e74",
+            "strokeColor": "rgba(15,23,42,0.18)",
+            "strokeWidth": 1.5,
+            "fontSize": 12,
+            "fontColor": "#ffffff",
+            "textAlign": "center"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "from": "n_laptop",
+          "to": "n_firewall",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e2",
+          "from": "n_phone",
+          "to": "n_firewall",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e3",
+          "from": "n_internet",
+          "to": "n_firewall",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e4",
+          "from": "n_firewall",
+          "to": "n_router",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e5",
+          "from": "n_router",
+          "to": "n_switch",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e6",
+          "from": "n_switch",
+          "to": "n_web",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e7",
+          "from": "n_switch",
+          "to": "n_mail",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e8",
+          "from": "n_web",
+          "to": "n_db",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        },
+        {
+          "id": "e9",
+          "from": "n_mail",
+          "to": "n_backup",
+          "style": {
+            "strokeColor": "#475569",
+            "strokeWidth": 2,
+            "arrowhead": "classic"
+          }
+        }
+      ],
+      "groups": [],
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 0.8
+      }
+    }
+  ],
+  "settings": {
+    "grid": {
+      "show": true,
+      "size": 10
+    },
+    "theme": "light"
+  }
+}

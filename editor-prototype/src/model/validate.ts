@@ -74,7 +74,8 @@ const KNOWN_NODE_TYPES = new Set<NodeType>([
   'database', 'image', 'process', 'decision', 'terminator', 'data', 'document',
   'manualOperation', 'predefinedProcess', 'card', 'tape', 'actor', 'boundary',
   'entity', 'relationship', 'useCase', 'activity', 'state', 'message', 'lifeseline',
-  'selfContainedSystem', 'externalEntity',
+  'selfContainedSystem', 'externalEntity', 'zone',
+  'internet', 'firewall', 'router', 'switch', 'server', 'laptop', 'phone',
 ]);
 
 /* ── 校验器 ───────────────────────────────────────────── */

@@ -52,3 +52,11 @@ coverage/
 editor-prototype/test-output.txt
 editor-prototype/test-results.txt
 editor-prototype/vite.config.ts.timestamp-*.mjs
+editor-prototype/vitest.config.ts.timestamp-*.mjs
+
+# Build self-check output
+editor-prototype/dist_check/
+
+# AI tool project data (never commit)
+.workbuddy/
+.codebuddy/

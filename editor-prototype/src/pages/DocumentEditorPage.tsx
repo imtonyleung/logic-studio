@@ -96,7 +96,7 @@ export default function DocumentEditorPage() {
     );
   }
 
-  /** LSD 完整项目导出：doc.content 经 FlowchartEditor onChange 实时含全部页面 */
+  /** LSD 完整项目导出：doc.content 经 FlowchartEditor onChange 实时含全部页面 + story（B4） */
   const handleExportLsd = () => {
     const graph = doc.content;
     const pages =
@@ -105,7 +105,7 @@ export default function DocumentEditorPage() {
         : graph
           ? [graph]
           : [];
-    const payload = {
+    const payload: any = {
       schemaVersion: '1.0' as const,
       meta: {
         id: doc.id,
@@ -115,6 +115,10 @@ export default function DocumentEditorPage() {
       },
       pages,
     };
+    // B4：持久化演示故事（若有手动编排），导出后可在查看器直接回放
+    if (graph && typeof graph === 'object' && graph.story) {
+      payload.story = graph.story;
+    }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

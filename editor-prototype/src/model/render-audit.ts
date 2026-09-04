@@ -16,6 +16,7 @@ export type AuditCode =
   | 'text-overflow'        // 文本溢出节点
   | 'node-collision'       // 节点碰撞
   | 'edge-node-intersect'  // 连线穿过节点
+  | 'edge-crossing'        // 连线与连线交叉（specs 几何 lint 新增）
   | 'low-contrast'         // 低对比度（可读性差）
   | 'label-clipped'        // 标签被裁剪
   | 'overflow-boundary'    // 节点超出画布边界

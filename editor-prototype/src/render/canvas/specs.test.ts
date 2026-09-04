@@ -149,6 +149,36 @@ describe('canvas/specs subprocess 子流程形状', () => {
   });
 });
 
+describe('canvas/specs C7 网络安全素材', () => {
+  it('firewall 节点 → 卡片底 rect + 内嵌白线 path 图标', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'firewall', width: 132, height: 104 }));
+    expect(draw.shapes.length).toBe(2);
+    expect(draw.shapes[0].kind).toBe('rect');
+    const icon = draw.shapes[1];
+    expect(icon.kind).toBe('path');
+    if (icon.kind === 'path') {
+      expect(icon.stroke).toBe('#ffffff');
+      expect(icon.fill).toBe('none');
+      expect(icon.d.startsWith('M')).toBe(true);
+      // 图标居中于卡片（x 起点 = 卡片 x + (w - iconBox)/2）
+      expect(icon.x).toBeGreaterThan(20);
+      expect(icon.y).toBeGreaterThan(0);
+    }
+  });
+
+  it('router 节点同样输出卡片+图标双 shape', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'router', width: 148, height: 92 }));
+    expect(draw.shapes).toHaveLength(2);
+    expect(draw.shapes[1].kind).toBe('path');
+  });
+
+  it('普通 rect 无 iconSvg 不叠加图标 shape', () => {
+    const draw = nodeToSpecs(makeNode({ type: 'rect' }));
+    expect(draw.shapes).toHaveLength(1);
+    expect(draw.shapes[0].kind).toBe('rect');
+  });
+});
+
 describe('canvas/specs crossPage 跨页边', () => {
   it('targetPageId 存在时 EdgeDraw.targetPageId 有值', () => {
     const nodeById = new Map<string, ViewNode>([

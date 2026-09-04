@@ -7,7 +7,7 @@
 import type { ViewEdge, ViewNode } from '../../bridge/to-view';
 import type { Lane, LabelPosition, NodeStyle, Phase } from '../../model/types';
 import type { ArrowheadType, EdgeLineType } from '../../model/types';
-import { polygonPoints, scaledSvgPath, symbolDefForType } from '../symbols';
+import { polygonPoints, scalePathData, scaledSvgPath, symbolDefForType } from '../symbols';
 import { getPort, routeBezierPoints, routeOrthogonalPoints } from '../routing';
 import type { PortSide } from '../routing';
 import { sampleBezier } from '../geometry';
@@ -243,6 +243,11 @@ export function nodeToSpecs(
   node: ViewNode,
   options?: { lod?: 'full' | 'low'; measure?: MeasureFn },
 ): NodeDraw {
+  // B6：系统边界/区域容器（zone）专属渲染 —— 虚线圆角容器 + 左上角顶部标签
+  if (node.type === 'zone') {
+    return zoneToSpecs(node);
+  }
+
   const def = symbolDefForType(node.type);
   const { x, y } = node.position;
   const width = node.width;
@@ -281,8 +286,79 @@ export function nodeToSpecs(
     shape = { kind: 'rect', x, y, width: w, height: h, r, ...shapeStyle };
   }
 
+  // C7：网络安全/架构素材 —— 在卡片底上叠加内嵌白线图标（def.iconSvg, viewBox 0~100）。
+  // 图标等比缩放到节点短边的 ~56%，垂直居中略偏上（为底部 label 让位），
+  // fill 置 none、stroke 白色（lineWidth 不随缩放，视觉恒细）。
+  const shapes: ShapeSpec[] = [shape];
+  if (def.iconSvg && (def.geometry === 'rect' || def.geometry === 'ellipse')) {
+    const iconBox = Math.min(w, h) * 0.56;
+    const s = iconBox / 100;
+    const d = scalePathData(def.iconSvg, s, s);
+    const iconStrokeW = Math.max(1.5, Math.min(2.5, w / 60));
+    shapes.push({
+      kind: 'path',
+      x: x + w / 2 - 50 * s,
+      y: y + h / 2 - 50 * s - h * 0.04,
+      d,
+      fill: 'none',
+      stroke: '#ffffff',
+      lineWidth: iconStrokeW,
+      opacity: 0.92,
+    });
+  }
+
   const label = buildLabel(node, def.labelPosition, w, h, style, options);
-  return { nodeId: node.id, shapes: [shape], label };
+  return { nodeId: node.id, shapes, label };
+}
+
+/**
+ * B6：系统边界/区域容器（zone）—— 虚线圆角外框 + 左上角顶部标签。
+ * 供在结构图上圈定“某个边界/网络区域/子系统范围”，其他节点叠加其内。
+ */
+function zoneToSpecs(node: ViewNode): NodeDraw {
+  const { x, y } = node.position;
+  const w = Math.max(node.width ?? 260, 1);
+  const h = Math.max(node.height ?? 180, 1);
+  const style = resolveNodeStyle(node.data?.style);
+  const fillOpacity = style.fillOpacity * style.opacity;
+
+  // 外框：虚线圆角矩形（默认虚线段 6,4；可用 style.strokeDashArray 覆盖）
+  const body: ShapeSpec = {
+    kind: 'rect',
+    x,
+    y,
+    width: w,
+    height: h,
+    r: Math.round(Math.min(w, h) * 0.06),
+    fill: style.fillColor,
+    stroke: style.strokeColor,
+    lineWidth: style.strokeWidth,
+    opacity: fillOpacity,
+    dashArray: style.strokeDashArray ?? '6,4',
+  };
+
+  // 顶部标签：标题文字绘制在容器内部左上角（若 label 为空则不渲染）
+  let label: ShapeSpec | null = null;
+  const text = (node.data?.label ?? '').trim();
+  if (text) {
+    const padding = 12;
+    const fontSize = Math.min(style.fontSize || 13, 14);
+    label = {
+      kind: 'text',
+      x: x + padding,
+      y: y + 8,
+      text,
+      fontSize,
+      fill: style.fontColor ?? '#e2e8f0',
+      fontWeight: '600',
+      fontFamily: style.fontFamily,
+      align: 'left',
+      baseline: 'top',
+      maxWidth: Math.max(w - padding * 2, 20),
+    };
+  }
+
+  return { nodeId: node.id, shapes: [body], label };
 }
 
 function buildLabel(

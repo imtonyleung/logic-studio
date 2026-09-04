@@ -17,7 +17,7 @@ interface Props {
 const CATEGORY_MAP: Record<string, { label: string; types: string[] }> = {
   basic: { label: '基础', types: ['terminator', 'process', 'decision', 'data', 'document', 'cylinder', 'database', 'cloud', 'rect', 'circle', 'hexagon'] },
   flowchart: { label: '流程图', types: ['process', 'decision', 'terminator', 'data', 'document', 'cylinder', 'database', 'cloud', 'hexagon', 'circle', 'manualOperation', 'predefinedProcess', 'card', 'tape'] },
-  structure: { label: '结构图', types: ['entity', 'relationship', 'boundary', 'selfContainedSystem', 'externalEntity', 'page'] },
+  structure: { label: '结构图', types: ['entity', 'relationship', 'boundary', 'selfContainedSystem', 'externalEntity', 'page', 'zone', 'internet', 'firewall', 'router', 'switch', 'server', 'laptop', 'phone'] },
   sequence: { label: '时序图', types: ['actor', 'message', 'lifeseline'] },
   stateMachine: { label: '状态机', types: ['state', 'activity', 'useCase'] },
   all: { label: '所有', types: [] },
@@ -323,6 +323,21 @@ function renderShapePreview(def: any): React.ReactNode {
       return <span style={{ fontSize: 20, lineHeight: 1, color: 'var(--lsd-text)' }}>◇</span>;
     case 'rect':
     default:
+      // B6：zone 容器虚线圆角矩形容器预览
+      if (def.type === 'zone') {
+        return <span style={{ fontSize: 18, lineHeight: 1, color: 'var(--lsd-text)' }}>⬚</span>;
+      }
+      // C7：网络安全/架构素材 —— 彩色卡片底 + 白色线稿图标预览
+      if (def.iconSvg) {
+        const fill = def.defaultStyle?.fillColor || '#64748b';
+        const stroke = def.defaultStyle?.strokeColor || 'rgba(15,23,42,0.2)';
+        return (
+          <svg viewBox="0 0 100 100" width={44} height={36} style={{ display: 'block' }}>
+            <rect x={6} y={6} width={88} height={88} rx={12} fill={fill} stroke={stroke} strokeWidth={2} />
+            <path d={def.iconSvg} fill="none" stroke="#ffffff" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+      }
       return <span style={{ fontSize: 20, lineHeight: 1, color: 'var(--lsd-text)' }}>▭</span>;
   }
 }

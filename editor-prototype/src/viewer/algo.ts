@@ -10,6 +10,10 @@
  */
 
 import type { ViewNode, ViewEdge } from '../bridge/to-view';
+import type { StoryChapter } from '../model/types';
+
+/** StoryChapter 类型统一来自 schema（lsd-schema-v1.0.ts），此处 re-export 保持旧导入链 */
+export type { StoryChapter } from '../model/types';
 
 // ─────────────────────────────────────────────
 // 图算法
@@ -325,13 +329,6 @@ export function buildDeepLink(
 // ─────────────────────────────────────────────
 // 故事播放
 // ─────────────────────────────────────────────
-
-export interface StoryChapter {
-  id: string;
-  title: string;
-  nodes: string[];
-  description?: string;
-}
 
 export interface StoryState {
   currentChapter: number;

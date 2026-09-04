@@ -5,6 +5,8 @@ import { connectToEdge } from './bridge/from-view';
 import CanvasStage from './render/canvas/CanvasStage';
 import type { NodeMove } from './render/canvas/CanvasStage';
 import { MenuBar } from './components/MenuBar';
+import { ExportModal } from './components/ExportModal';
+import { HintBar } from './components/HintBar';
 import { Ruler } from './components/Ruler';
 import { ReferenceLines } from './components/ReferenceLines';
 import { CanvasGrid } from './components/CanvasGrid';
@@ -19,10 +21,12 @@ import { AlignCommand, DistributeCommand, FormatBrushCommand, UpdateEdgeCommand,
 import { CreateSubflowCommand } from './commands/subflow-commands';
 import type { AlignDirection, DistributeDirection } from './commands';
 import { layoutPage } from './model/layout-engine';
+import { symbolDefForType } from './render/symbols';
 import { CustomShapeImport } from './components/CustomShapeImport';
 import type { Node, Edge } from './model/types';
 import { auditRender } from './model/render-audit';
 import type { AuditIssue } from './model/render-audit';
+import { lintGeometry } from './render/geometry-lint';
 import { ValidationReportPanel } from './components/ValidationReportPanel';
 import { LayerPanel } from './components/LayerPanel';
 import { ComponentLibraryPanel } from './components/ComponentLibraryPanel';
@@ -77,6 +81,8 @@ const STRUCTURE_NODE_TYPES = new Set<string>([
   'entity', 'relationship', 'boundary', 'selfContainedSystem', 'externalEntity', 'page',
   'application', 'service', 'storage', 'database', 'queue', 'apiGateway',
   'loadBalancer', 'externalSystem', 'user', 'network', 'cloud',
+  // C7：网络安全/架构素材（NetDraw 借鉴）
+  'internet', 'firewall', 'router', 'switch', 'server', 'laptop', 'phone',
 ]);
 
 /**
@@ -89,8 +95,14 @@ function structureLayerPriority(type: string): number {
     case 'user': case 'actor': case 'externalSystem': case 'externalEntity':
     case 'network': case 'cloud': case 'boundary': case 'page':
       return 100;
+    // C7 网络/终端素材：终端设备与外网入口视作顶层参与者
+    case 'internet': case 'laptop': case 'phone':
+      return 100;
     // 网关
     case 'apiGateway': case 'loadBalancer':
+      return 80;
+    // 网络设备/安全边界 → 网关层
+    case 'firewall': case 'router': case 'switch':
       return 80;
     // 服务/实体 → 中间层
     case 'application': case 'service': case 'queue': case 'entity':
@@ -98,6 +110,9 @@ function structureLayerPriority(type: string): number {
       return 50;
     // 存储 → 底层
     case 'storage': case 'database':
+      return 10;
+    // C7 服务器/主机 → 底层设施
+    case 'server':
       return 10;
     default:
       return 60;
@@ -185,6 +200,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [showLegend, setShowLegend] = useState(true);
   /** 一键排版执行中（防止连点） */
   const [layouting, setLayouting] = useState(false);
+  /** 导出弹窗状态 */
+  const [exportType, setExportType] = useState<'png' | 'svg' | 'gif' | null>(null);
   /** 画布变换状态（来自 CanvasStage 回调） */
   const [zoom, setZoom] = useState(1);
   const [originX, setOriginX] = useState(0);
@@ -304,17 +321,21 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     if (!history || readOnly) return;
     const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     const canvasCenter = { x: 400, y: 300 };
+    // B6/C7：zone 容器与网络素材（firewall/router/server…）按其 SymbolDef 默认添加，
+    // 否则退化为 120×60 空白矩形；默认样式含语义色卡片底。
+    const def = symbolDefForType(type);
+    const useDefDefaults = (type === 'zone' || !!def.iconSvg) && !!def;
     history.execute(
       new AddNodeCommand(
         {
           id,
           type: type as any,
-          x: canvasCenter.x - 60,
-          y: canvasCenter.y - 30,
-          width: 120,
-          height: 60,
+          x: canvasCenter.x - (useDefDefaults ? def.defaultWidth : 120) / 2,
+          y: canvasCenter.y - (useDefDefaults ? def.defaultHeight : 60) / 2,
+          width: useDefDefaults ? def.defaultWidth : 120,
+          height: useDefDefaults ? def.defaultHeight : 60,
           label: '',
-          style: {},
+          style: useDefDefaults ? { ...def.defaultStyle } : {},
         },
         `添加 ${type}`,
       ),
@@ -1020,14 +1041,40 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     setContextMenu(info);
   }, [readOnly]);
 
+  /**
+   * 视觉校验（F3 / 菜单）：
+   * - 估计类规则（文本溢出/对比度/字号/可点面积/边界）仍由 page 级 auditRender 出；
+   * - 几何类（节点碰撞/连线穿节点/连线交叉）改由 specs 真实几何 lint 出（render/geometry-lint.ts），
+   *   因为 auditRender 的连线路径是「中心直线+单拐角」估计值，会漏报/误报真实布线。
+   * 两类合并进同一报告面板，只读展示、不拦截编辑。
+   */
   const handleVisualAudit = useCallback(() => {
     const history = historyRef.current;
     if (!history) return;
     const page = history.currentPage;
     if (!page) return;
-    const report = auditRender(page, canvasSize);
-    setAuditIssues(report.issues);
+    const estimate = auditRender(page, canvasSize);
+    const { nodes: viewNodes, edges: viewEdges } = pageToView(page);
+    const geometry = lintGeometry(viewNodes, viewEdges);
+    const merged: AuditIssue[] = [
+      ...estimate.issues.filter((i) => i.code !== 'node-collision' && i.code !== 'edge-node-intersect'),
+      ...geometry.issues,
+    ];
+    setAuditIssues(merged);
   }, [canvasSize]);
+
+  /** 校验报告「定位到节点」：affectedIds[0] 可能是连线 id，回退到 source/target 节点高亮 */
+  const handleAuditNavigate = useCallback(
+    (nodeId: string) => {
+      let target = viewModel.nodes.find((n: any) => n.id === nodeId);
+      if (!target) {
+        const edge = viewModel.edges.find((e: any) => e.id === nodeId);
+        if (edge) target = viewModel.nodes.find((n: any) => n.id === edge.source) ?? null;
+      }
+      if (target) setSelectedIds([target.id]);
+    },
+    [viewModel.nodes, viewModel.edges]
+  );
 
   /**
    * 一键排版（2.3.1/2.3.3/2.3.4）：
@@ -1070,9 +1117,14 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       }
       history.execute(new LayoutCommand(positions), '一键排版');
 
-      // render-audit 回退检查：布局后自检（重叠/溢出/边穿过节点等）
-      const report = auditRender(history.currentPage, canvasSize);
-      setAuditIssues(report.issues);
+      // 排版后自检：估计类规则 + specs 真实几何 lint 合并进报告面板
+      const estimate = auditRender(history.currentPage, canvasSize);
+      const { nodes: viewNodes, edges: viewEdges } = pageToView(history.currentPage);
+      const geometry = lintGeometry(viewNodes, viewEdges);
+      setAuditIssues([
+        ...estimate.issues.filter((i) => i.code !== 'node-collision' && i.code !== 'edge-node-intersect'),
+        ...geometry.issues,
+      ]);
     } finally {
       setLayouting(false);
     }
@@ -1149,6 +1201,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         onExportWord={handleExportWord}
         onExportPpt={handleExportPpt}
         onExportVisio={handleExportVisio}
+        onExportPng={() => setExportType('png')}
+        onExportGif={() => setExportType('gif')}
         onOpenImport={() => setShowImport(true)}
         onOpenAi={() => setShowAi(true)}
         onUndo={handleUndo}
@@ -1330,6 +1384,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         {auditIssues !== null && (
           <ValidationReportPanel
             auditIssues={auditIssues}
+            onNavigate={handleAuditNavigate}
             onClose={() => setAuditIssues(null)}
           />
         )}
@@ -1422,6 +1477,16 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           </div>
         )}
       </div>
+      {/* 底部快捷键提示条 */}
+      <HintBar />
+      {/* 导出分辨率弹窗 */}
+      <ExportModal
+        open={exportType !== null}
+        type={exportType ?? 'png'}
+        zr={zr}
+        docTitle={docTitle}
+        onClose={() => setExportType(null)}
+      />
     </div>
   );
 }

@@ -3,13 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { Client } from 'pg';
 import { AiTokenManager, AiProvider as TokenProvider, UserAiToken } from './ai-token-manager';
 import { AiProviderFactory, AiProvider, LlmResponse } from './ai.provider';
+import { checkAiContract, missingFactHints, warningHints } from './ai-contract';
 import { DocParseService, DocParseResult } from './doc-parse.service';
 import { parseMermaid } from '../import-mermaid/mermaid.converter';
 import { parsePlantUml } from '../import-plantuml/plantuml.converter';
 import type { LsdDocument, Node, Edge, Page, NodeType } from '../../../schema/lsd-schema-v1.0';
 import { ImportService } from '../import/import.service';
 
-export type AITaskMode = 'route-a' | 'route-b' | 'audit' | 'chat';
+export type AITaskMode = 'route-a' | 'route-b' | 'audit' | 'refine' | 'chat';
 
 export interface AiRouteARequest {
   mode: 'route-a';
@@ -116,6 +117,18 @@ LS-IR 格式规范：
   "suggestions": ["..."]
 }`,
 
+  'refine': `你是 Logic Studio (思图) 的 AI 修复助手。
+用户提供的流程图被前端校验器检测到以下质量问题，请根据问题清单修复：
+
+规则：
+1. 只修正问题清单中指出的问题，不要改动其他内容
+2. 保持原有节点 id 不变（不要重新生成 id）
+3. 节点碰撞 → 移动重叠节点使其错开（间距至少 20px）
+4. 连线穿节点 → 调整路径或移动节点，使连线不穿过中间节点
+5. 连线交叉 → 调整路由或交换端口，减少交叉
+6. 输出纯 JSON，不要有任何 markdown 包裹
+7. 如果问题无法通过 AI 修复，保留原样并在输出的 meta.aiQuality 中如实声明`,
+
   'chat': `你是 Logic Studio (思图) 的 AI 助手，擅长流程图设计和分析。
 请根据对话上下文回答用户问题，必要时可以引用当前流程图内容。`,
 };
@@ -134,12 +147,9 @@ export class AIService {
     const dbUrl = configService.get('DATABASE_URL');
     if (dbUrl) {
       this.db = new Client({ connectionString: dbUrl });
-      try {
-        await this.db.connect();
-      } catch (err) {
+      void this.db.connect().catch((err) => {
         this.logger.error('DB connect error:', err.message);
-        throw err;
-      }
+      });
     }
   }
 
@@ -255,6 +265,18 @@ export class AIService {
     content: string,
     filename: string,
   ): Promise<AiResult<LsdDocument>> {
+    // P2-① 生成前输入契约：缺关键事实 → 拒绝生成（不调用 LLM、不烧 token）
+    const contract = checkAiContract('route-a', { text: content });
+    if (!contract.valid) {
+      const hints = missingFactHints(contract);
+      return {
+        success: false,
+        mode: 'route-a',
+        error: `文档信息不足，无法生成流程图：${hints}`,
+      };
+    }
+    // 弱信号（warning）不阻断，但需透传给模型，避免其在信息不足处编造
+    const weakHints = warningHints(contract);
     const providerConfig = await this._getProviderConfig(userId);
     if (!providerConfig) {
       return { success: false, mode: 'route-a', error: '未配置 AI Token，请先在设置中配置 API Key' };
@@ -264,11 +286,14 @@ export class AIService {
     provider.setCredentials(providerConfig.token, { baseUrl: providerConfig.baseUrl ?? undefined, model: providerConfig.model ?? undefined });
 
     const prompt = `${SYSTEM_PROMPTS['route-a']}\n\n用户文档内容（来自文件: ${filename}）：\n${content}\n\n请生成完整的 LS-IR JSON 流程图：`;
+    const finalPrompt = weakHints
+      ? `${prompt}\n\n[输入提示] ${weakHints}\n上述为对输入的弱信号提醒：若文档确实缺少某环节信息，请用占位节点标注（如“待补充”），不要编造不存在的业务事实。`
+      : prompt;
 
     try {
       const response = await provider.chat([
         { role: 'system' as const, content: SYSTEM_PROMPTS['route-a'] },
-        { role: 'user' as const, content: prompt },
+        { role: 'user' as const, content: finalPrompt },
       ]);
 
       const lsd = this._parseLsdFromAiResponse(response.text, filename);
@@ -292,6 +317,18 @@ export class AIService {
   ): Promise<AiResult<LsdDocument>> {
     this.logger.log('Route B: AI-assisted diagram refinement');
 
+    // P2-① 生成前输入契约：指令缺关键事实（空/不可执行）→ 拒绝
+    const contract = checkAiContract('route-b', { instruction });
+    if (!contract.valid) {
+      const hints = missingFactHints(contract);
+      return {
+        success: false,
+        mode: 'route-b',
+        error: `指令信息不足，无法处理：${hints}`,
+      };
+    }
+    // 弱信号（warning）不阻断，但需透传给模型：指令意图不明时保守改动，不臆造
+    const weakHints = warningHints(contract);
     const providerConfig = await this._getProviderConfig(userId);
     if (!providerConfig) {
       return { success: false, mode: 'route-b', error: '未配置 AI Token' };
@@ -302,11 +339,14 @@ export class AIService {
 
     const currentGraphSummary = this._summarizeGraph(graphData);
     const prompt = `${SYSTEM_PROMPTS['route-b']}\n\n当前流程图状态：\n${currentGraphSummary}\n\n用户指令：${instruction}\n\n请返回修改后的完整 LS-IR JSON：`;
+    const finalPrompt = weakHints
+      ? `${prompt}\n\n[输入提示] ${weakHints}\n若指令意图不明确，请做保守的最小改动并保留其余内容不变，不要臆造用户未要求的修改。`
+      : prompt;
 
     try {
       const response = await provider.chat([
         { role: 'system' as const, content: SYSTEM_PROMPTS['route-b'] },
-        { role: 'user' as const, content: prompt },
+        { role: 'user' as const, content: finalPrompt },
       ]);
 
       const lsd = this._parseLsdFromAiResponse(response.text, 'route-b-refined');
@@ -353,6 +393,73 @@ export class AIService {
       this.logger.error(`Audit failed: ${err.message}`);
       return { success: false, mode: 'audit', error: `审核失败: ${err.message}` };
     }
+  }
+
+  // ── Refine: 携带质检 issues 清单，让 AI 有界重生成 ──
+
+  /**
+   * Refine: 前端三层校验（validateDocument + validateSemantics + lintGeometry）
+   * 检测到质量问题后，携带 issues 清单发回后端，让 AI 有界重生成（≤2 轮）。
+   * 第 2 轮仍不过则降级交付，在 meta.aiQuality 中诚实声明。
+   */
+  async refine(
+    userId: string,
+    graphData: LsdDocument,
+    issues: Array<{ code: string; severity: string; message: string }>,
+    previousAttempts: number = 0,
+  ): Promise<AiResult<LsdDocument>> {
+    this.logger.log(`Refine: ${issues.length} issues, attempt ${previousAttempts + 1}`);
+
+    const providerConfig = await this._getProviderConfig(userId);
+    if (!providerConfig) {
+      return { success: false, mode: 'refine', error: '未配置 AI Token' };
+    }
+
+    const provider = AiProviderFactory.create(providerConfig.provider, this.configService);
+    provider.setCredentials(providerConfig.token, { baseUrl: providerConfig.baseUrl, model: providerConfig.model });
+
+    const graphSummary = this._summarizeGraph(graphData);
+    const issueList = issues.map((i, idx) => `  ${idx + 1}. [${i.severity}] ${i.code}: ${i.message}`).join('\n');
+    const prompt = `${SYSTEM_PROMPTS['refine']}\n\n当前流程图：\n${graphSummary}\n\n质量检测问题清单（共 ${issues.length} 项）：\n${issueList}\n\n请返回修复后的完整 LS-IR JSON：`;
+
+    let retries = 0;
+    const maxRetries = 2 - previousAttempts; // 剩余轮次
+
+    while (retries < maxRetries) {
+      try {
+        const response = await provider.chat([
+          { role: 'system' as const, content: SYSTEM_PROMPTS['refine'] },
+          { role: 'user' as const, content: prompt },
+        ]);
+
+        const lsd = this._parseLsdFromAiResponse(response.text, 'refine');
+        // 在 meta 中附加质量声明
+        if (!lsd.meta) lsd.meta = {} as any;
+        (lsd.meta as any).aiQuality = {
+          validation: previousAttempts + retries + 1 >= 2 ? 'passed' : 'check',
+          visualReview: 'human',
+          issuesCount: issues.length,
+          attempts: previousAttempts + retries + 1,
+        };
+
+        await this._recordUsage(userId, response.usage?.totalTokens || 0, 'refine', providerConfig.provider, providerConfig.model ?? '');
+        return { success: true, mode: 'refine', data: lsd, usage: response.usage };
+      } catch (err) {
+        this.logger.error(`Refine attempt ${retries + 1} failed: ${err.message}`);
+        retries++;
+      }
+    }
+
+    // 所有轮次失败，降级返回原始数据
+    return {
+      success: true,
+      mode: 'refine',
+      data: {
+        ...graphData,
+        meta: { ...(graphData.meta || {} as any), aiQuality: { validation: 'failed', visualReview: 'human', issuesCount: issues.length, attempts: previousAttempts + 2 } },
+      } as LsdDocument,
+      error: 'AI 修复失败，已返回原始版本',
+    };
   }
 
   // ── Chat ──

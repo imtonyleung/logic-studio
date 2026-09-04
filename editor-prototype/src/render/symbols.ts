@@ -24,6 +24,12 @@ export interface SymbolDef {
   points?: readonly (readonly [number, number])[];
   /** path 几何：SVG path d，基于 viewBox 0 0 100 100（物化时缩放至节点尺寸） */
   svgPath?: string;
+  /**
+   * C7：网络安全/架构素材的内嵌白线图标（viewBox 0 0 100 100）。
+   * 用于「rect 卡片底 + 居中图标」组合素材：几何仍为 rect（可命中/边框/连锚点），
+   * 渲染时在卡片中央叠绘 lineCap 白线稿。缺省不叠加。
+   */
+  iconSvg?: string;
   /** rect 圆角比例 0~1（相对 min(w,h)），1 表示胶囊 */
   radiusRatio?: number;
   /** 默认尺寸 */
@@ -56,7 +62,7 @@ const FOUR_WAY_ANCHORS: readonly AnchorPoint[] = [
 function def(
   type: string,
   geometry: SymbolGeometry,
-  opts: Partial<Pick<SymbolDef, 'points' | 'radiusRatio' | 'labelPosition' | 'defaultStyle' | 'anchors'>> &
+  opts: Partial<Pick<SymbolDef, 'points' | 'radiusRatio' | 'labelPosition' | 'defaultStyle' | 'anchors' | 'iconSvg' | 'svgPath'>> &
     Pick<SymbolDef, 'defaultWidth' | 'defaultHeight'>,
 ): SymbolDef {
   return {
@@ -114,7 +120,7 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
   def('tape', 'rect', { defaultWidth: 140, defaultHeight: 80 }),
 
   // ── structure / C4 + UML + ArchiMate ──────────────────────────────────
-  def('entity', 'rect', { radiusRatio: 0.2, defaultWidth: 160, defaultHeight: 64 }),
+  def('entity', 'rect', { radiusRatio:0.2, defaultWidth: 160, defaultHeight: 64 }),
   def('relationship', 'polygon', {
     points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
     defaultWidth: 100,
@@ -124,6 +130,139 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
   def('selfContainedSystem', 'rect', { radiusRatio: 0.3, defaultWidth: 160, defaultHeight: 90 }),
   def('externalEntity', 'rect', { defaultWidth: 160, defaultHeight: 70 }),
   def('page', 'rect', { defaultWidth: 160, defaultHeight: 110 }),
+  // B6 v1.2：系统边界/区域容器（虚线圆角容器 + 顶部标签；labelPosition 'top'）
+  def('zone', 'rect', {
+    radiusRatio: 0.06,
+    defaultWidth: 260,
+    defaultHeight: 180,
+    labelPosition: 'top',
+    defaultStyle: {
+      fillColor: 'rgba(100, 116, 139, 0.06)',
+      strokeColor: '#64748b',
+      strokeDashArray: '6,4',
+      strokeWidth: 1.5,
+      fontSize: 13,
+      textAlign: 'left',
+      fontColor: '#e2e8f0',
+    },
+  }),
+
+  // ── C7 v1.3：网络安全/系统架构素材 ─────────────────────────────────────
+  // NetDraw 素材借鉴：彩色卡片底（对齐思图 --lsd-sem-* 语义色深档，保证白线稿
+  // 对比度）+ 内嵌白色稿图标 + 底部标签。几何为 rect（命中/连线/锚点同普通节点）。
+  // 图标一律 viewBox 0 0 100 100，坐标规划在 x∈[12,88] y∈[12,88] 内居中。
+  def('internet', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 148,
+    defaultHeight: 96,
+    labelPosition: 'bottom',
+    iconSvg:
+      'M50 12 A38 38 0 1 1 49.9 88 A38 38 0 1 1 50 12 M12 50 H88 ' +
+      'M50 12 C37 27 37 73 50 88 C63 73 63 27 50 12',
+    defaultStyle: {
+      fillColor: '#b08a3e',       // --lsd-sem-cloud（暗档）
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('firewall', 'rect', {
+    radiusRatio: 0.12,
+    defaultWidth: 132,
+    defaultHeight: 104,
+    labelPosition: 'bottom',
+    iconSvg:
+      'M24 18 H76 A4 4 0 0 1 80 22 V78 A4 4 0 0 1 76 82 H24 A4 4 0 0 1 20 78 V22 A4 4 0 0 1 24 18 Z ' +
+      'M20 44 H80 M20 62 H80 M50 18 V44 M38 44 V62 M62 44 V62 M50 62 V82',
+    defaultStyle: {
+      fillColor: '#b05e76',       // --lsd-sem-security（暗档）
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('router', 'rect', {
+    radiusRatio: 0.12,
+    defaultWidth: 148,
+    defaultHeight: 92,
+    labelPosition: 'bottom',
+    iconSvg:
+      'M26 58 H74 A6 6 0 0 1 80 64 V70 A8 8 0 0 1 72 78 H28 A8 8 0 0 1 20 70 V64 A6 6 0 0 1 26 58 Z ' +
+      'M38 58 V44 M62 58 V44 M38 44 L26 32 M62 44 L74 32',
+    defaultStyle: {
+      fillColor: '#b06e45',       // --lsd-sem-message（暗档）
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('switch', 'rect', {
+    radiusRatio: 0.12,
+    defaultWidth: 148,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg:
+      'M18 42 H82 A6 6 0 0 1 88 48 V70 A8 8 0 0 1 80 78 H20 A8 8 0 0 1 12 70 V48 A6 6 0 0 1 18 42 Z ' +
+      'M26 50 H38 V62 H26 Z M46 50 H58 V62 H46 Z M66 50 H74 V62 H66 Z',
+    defaultStyle: {
+      fillColor: '#5c6b7e',       // --lsd-sem-external（暗档）
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('server', 'rect', {
+    radiusRatio: 0.12,
+    defaultWidth: 132,
+    defaultHeight: 100,
+    labelPosition: 'bottom',
+    iconSvg:
+      'M34 12 H66 A8 8 0 0 1 74 20 V80 A8 8 0 0 1 66 88 H34 A8 8 0 0 1 26 80 V20 A8 8 0 0 1 34 12 Z ' +
+      'M34 32 H66 M34 50 H66 M34 68 H66 M40 20 A3 3 0 1 0 40 21 M52 20 A3 3 0 1 0 52 21',
+    defaultStyle: {
+      fillColor: '#4e8e74',       // --lsd-sem-backend（暗档）
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('laptop', 'rect', {
+    radiusRatio: 0.12,
+    defaultWidth: 156,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg:
+      'M26 26 H74 A4 4 0 0 1 78 30 V56 H22 V30 A4 4 0 0 1 26 26 Z M30 32 H70 V50 H30 Z ' +
+      'M12 62 H88 L80 74 H20 Z',
+    defaultStyle: {
+      fillColor: '#3e8c97',       // --lsd-sem-frontend（暗档）
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('phone', 'rect', {
+    radiusRatio: 0.16,
+    defaultWidth: 120,
+    defaultHeight: 100,
+    labelPosition: 'bottom',
+    iconSvg:
+      'M40 10 H60 A10 10 0 0 1 70 20 V80 A10 10 0 0 1 60 90 H40 A10 10 0 0 1 30 80 V20 A10 10 0 0 1 40 10 Z ' +
+      'M42 18 H58 M42 80 H58',
+    defaultStyle: {
+      fillColor: '#6e68a8',       // --lsd-sem-database（暗档）
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
 
   // ── sequence / UML ────────────────────────────────────────────────────
   // actor 在 Canvas 大图模式用椭圆简化（精确人形由 SVG 节点实现）

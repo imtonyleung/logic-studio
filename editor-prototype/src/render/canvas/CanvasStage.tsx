@@ -73,6 +73,8 @@ function createShapeFromSpec(spec: any): zrender.Element | null {
           stroke: spec.stroke ?? 'none',
           lineWidth: spec.lineWidth ?? 1,
           opacity: spec.opacity ?? 1,
+          // B6：虚线矩形（zone 容器、用户虚线样式）
+          ...(spec.dashArray ? { lineDash: spec.dashArray.split(',').map(Number) } : {}),
         },
       });
       return rect;
@@ -109,6 +111,19 @@ function createShapeFromSpec(spec: any): zrender.Element | null {
           ...(spec.dashArray ? { lineDash: spec.dashArray.split(',').map(Number) } : {}),
         },
       });
+    }
+    case 'path': {
+      // 自定义形状 / C7 图标素材：从 path d 物化为 zrender path 元素（0,0 基准，平移至 x,y）
+      const el = zrender.path.createFromString(spec.d ?? '');
+      el.setStyle({
+        fill: spec.fill ?? 'none',
+        stroke: spec.stroke ?? 'none',
+        lineWidth: spec.lineWidth ?? 1.5,
+        opacity: spec.opacity ?? 1,
+      });
+      el.x = spec.x ?? 0;
+      el.y = spec.y ?? 0;
+      return el;
     }
     case 'subprocess': {
       // 子流程：矩形 + 内部两条竖线（预定义处理符号）
@@ -153,7 +168,12 @@ function createShapeFromSpec(spec: any): zrender.Element | null {
           fontSize: spec.fontSize ?? 13,
           fontWeight: spec.fontWeight,
           fontFamily: spec.fontFamily,
-          align: spec.align,
+          align: spec.align ?? 'left',
+          // B6：支持 top/middle/bottom 垂直对齐（zone 顶部标签、上下标签位）
+          verticalAlign:
+            spec.baseline === 'top' ? 'top'
+            : spec.baseline === 'bottom' ? 'bottom'
+            : 'middle',
         },
       });
     }
@@ -257,6 +277,10 @@ export const CanvasStage = forwardRef(function CanvasStage({
         if (el) {
           (el as any).attr('id', edge.id);
           (el as any).attr('cursor', 'pointer');
+          // 动画边（虚线流动）：标记折线元素，供 GIF 导出逐帧驱动
+          if (draw.animated && spec.kind === 'polyline') {
+            (el as any).__lsdAnimated = true;
+          }
           zr.add(el);
           elementsRef.current.set(edge.id, el);
         }
@@ -285,13 +309,17 @@ export const CanvasStage = forwardRef(function CanvasStage({
       }
     }
 
-    // 渲染节点
-    for (const node of currentNodes) {
+    // 渲染节点（B6：zone 容器垫底先绘制，避免盖住其内部节点）
+    const zoneNodes = currentNodes.filter((n) => n.type === 'zone');
+    const regularNodes = currentNodes.filter((n) => n.type !== 'zone');
+    for (const node of [...zoneNodes, ...regularNodes]) {
       const draw = nodeToSpecs(node);
       const isSelected = currentSelectedIds?.includes(node.id) || node.id === currentSelectedId;
 
       for (const spec of draw.shapes) {
-        const shapeSpec = isSelected
+        // 图标/装饰层（fill none 白线稿）保持自身描边；卡片底色层才做选中高亮描边
+        const isDecorLayer = (spec as any).fill === 'none';
+        const shapeSpec = isSelected && !isDecorLayer
           ? { ...spec, stroke: colorSelected, lineWidth: (spec as any).lineWidth ? (spec as any).lineWidth + 2 : 3 }
           : spec;
         const el = createShapeFromSpec(shapeSpec);

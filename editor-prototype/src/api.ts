@@ -360,6 +360,13 @@ export const api = {
         { method: 'POST', body: JSON.stringify({ mode: 'chat', conversationId, message, graphContext }) },
       );
     },
+    /** POST /api/v1/ai/refine — 携带质检 issues 清单让 AI 有界重生成 */
+    refine(graphData: any, issues: Array<{ code: string; severity: string; message: string }>, previousAttempts?: number) {
+      return request<{ success: boolean; data?: any; error?: string; usage?: any }>(
+        '/ai/refine',
+        { method: 'POST', body: JSON.stringify({ graphData, issues, previousAttempts }) },
+      );
+    },
     /** GET /api/v1/ai/conversations — 对话历史 */
     conversations() {
       return request<any[]>('/ai/conversations');
