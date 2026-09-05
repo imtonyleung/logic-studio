@@ -142,16 +142,34 @@ export default function DocumentListPage() {
   };
 
   if (docs.length === 0 && !loading) {
+    // 空态页：三个动作必须真正可用（此前仅置 state，但 ImportModal/TemplateModal
+    // 与标题输入框都渲染在下方"非空"分支，空态下未挂载 → 点击无反应）
     return (
-      <EmptyState
-        onOpen={() => {}}
-        onCreate={() => {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          setTimeout(() => newTitleRef.current?.focus(), 100);
-        }}
-        onImport={() => setShowImport(true)}
-        onFromTemplate={() => setShowTemplate(true)}
-      />
+      <>
+        <EmptyState
+          onOpen={(id) => navigate('/editor/' + id)}
+          onCreate={async () => {
+            try {
+              const doc = await api.documents.create({ title: '未命名文档', description: '' });
+              navigate('/editor/' + doc.id);
+            } catch (e) {
+              alert('创建失败: ' + (e instanceof Error ? e.message : ''));
+            }
+          }}
+          onImport={() => setShowImport(true)}
+          onFromTemplate={() => setShowTemplate(true)}
+        />
+        <ImportModal
+          isOpen={showImport}
+          onClose={() => setShowImport(false)}
+          onImport={handleImport}
+        />
+        <TemplateModal
+          isOpen={showTemplate}
+          onClose={() => setShowTemplate(false)}
+          onClone={(id) => navigate('/editor/' + id)}
+        />
+      </>
     );
   }
 
