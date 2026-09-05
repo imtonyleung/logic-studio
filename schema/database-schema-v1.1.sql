@@ -90,14 +90,6 @@ CREATE TABLE documents (
 
 COMMENT ON TABLE documents IS '文档元信息表';
 
-ALTER TABLE documents ADD COLUMN search_vector TSVECTOR
-    GENERATED ALWAYS AS (
-        setweight(to_tsvector('zh_CN', COALESCE(name, '')), 'A') ||
-        setweight(to_tsvector('en', COALESCE(name, '')), 'B') ||
-        setweight(to_tsvector('zh_CN', COALESCE(description, '')), 'C')
-    ) STORED;
-
-CREATE INDEX idx_documents_search_vector ON documents USING GIN(search_vector);
 CREATE INDEX idx_documents_owner ON documents(owner_id);
 CREATE INDEX idx_documents_visibility ON documents(visibility) WHERE is_deleted = FALSE;
 CREATE INDEX idx_documents_updated ON documents(updated_at DESC) WHERE is_deleted = FALSE;
