@@ -60,3 +60,6 @@ editor-prototype/dist_check/
 # AI tool project data (never commit)
 .workbuddy/
 .codebuddy/
+
+# Local demo pages (not part of the product)
+demo/
