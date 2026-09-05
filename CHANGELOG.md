@@ -3,12 +3,59 @@
 ## 项目概述
 - **项目名称**: Logic Studio（思图）
 - **创建时间**: 2026-08-25
-- **当前版本**: v0.1.15
-- **开发状态**: M0-M6 全部完成；M7-M9 部分完成，M10-M12 暂缓；209 tests 全绿
+- **当前版本**: v0.1.17
+- **开发状态**: M0-M9 全部完成（09-02）；P1-P3 质量体系落地（09-03）；M10 ⏸️暂缓；M11 PWA 子项已落地；M12 🟡 部分；09-05 全量验证：前端 230 tests + 后端 27 tests 全绿
 
 ---
 
 ## 版本历史
+
+### v0.1.17 P1-P3 质量体系落地 + 全量入库（2026-09-05）
+**日期**: 2026-09-05
+**状态**: ✅ 完成
+
+#### P1-P3 出图质量体系（09-03，参考 fireworks 方法论）
+- **P1 几何 lint**：`render/geometry-lint.ts` + `render/geometry.ts` —— 以 specs 真实绘制几何做确定性质量闸（node-collision 含 zone 容器豁免 / edge-node-intersect / edge-crossing），已接线画布自检（FlowchartEditor）与 AI 出图门（AiModal）
+- **P2-① 生成前契约（fail-closed）**：`backend/src/ai/ai-contract.ts` —— Route A/B 在调 LLM 前校验输入事实，缺关键事实（文档空/过短/无流程信号、指令空/无操作动词）→ 拒绝生成并返回补信息清单，不烧 token（纯函数 + 10 例单测）
+- **P2-② 三层质量闸 + 有界修正**：`AiModal.tsx` Quality Gate 自动跑 结构 + 语义 + 几何 三层校验；「修复质量问题」携 issue 清单走后端 `refine` 端点 ≤2 轮有界重生成，仍不过则降级交付并将诚实声明写入 `meta.aiQuality`（validation/visualReview/attempts）
+- **P3 质量回归基线**：examples/netsec 两个 .lsd 0-error 硬契约 + 几何指标快照基线（`geometry-lint.test.ts`），防渲染/校验器改动悄悄劣化示例
+- **构图级审计**：`model/render-audit.ts`（449 行）文本溢出/低对比度/最小字号/可点击面积/越界检测并入 ValidationReportPanel
+
+#### M5-M8 收尾与全量入库（09-05）
+- M5 权限（roles decorator/guard）、M6 协作（backend/realtime gateway + prisma 003 + database-schema-v1.1）等收尾代码一并入库
+- commit `dd78d74`：81 files / +11380；`.gitignore` 补 .workbuddy/.codebuddy/vitest 临时产物/dist_check
+
+#### 验证
+- 前端：tsc 0 errors；vitest 230 passed（23 files，含 geometry-lint 8 例）
+- 后端：jest 27 passed（5 suites，含 ai-contract 10 例）
+
+---
+
+### v0.1.16 - M7/M8/M9 完成 + PWA 落地（2026-09-02）
+**日期**: 2026-09-02
+**状态**: ✅ 完成
+
+#### M7 导出与交付（全格式）
+- PNG/SVG/PDF/LSD/Word/PPT/Visio/HTML 全格式客户端导出（ExportModal）
+
+#### M8 导入与格式兼容
+- Visio / Mermaid / PlantUML / LSD / JSON 多源导入（ImportModal 三源切换）
+
+#### M9 AI 能力（BYOK 双路线）
+- BYOK 多 Provider + Token 明文存储（对齐观澜阁范式）
+- Route A（文档→图）/ Route B（指令改图）/ Audit / Chat 完整实现
+
+#### M11 PWA 子项落地
+- manifest + ServiceWorker + icons + offline page + beforeinstallprompt 手动安装按钮
+
+#### 审计与文档
+- M0-M11 全量审计报告 v1.0（0680d31）、M0_M6/M7_UI 审计报告
+
+#### 验证
+- 前端 vitest 全绿（209+，随 M8/M9 用例增长）
+- 提交：ffe62ae / 6c0ddb1 / b681eb4 / edee8a2 / 396d9a0 / 0680d31
+
+---
 
 ### v0.1.15 - M6 协作与版本完整完成（2026-08-31）
 **日期**: 2026-08-31
@@ -398,4 +445,4 @@ git config --global user.email "dtinsure@example.com"
 ---
 
 *此文件由 AI 助手自动生成，用于追踪项目版本历史*
-*最后更新: 2026-08-28*
+*最后更新: 2026-09-05*
