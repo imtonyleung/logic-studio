@@ -6,45 +6,13 @@ on:
   pull_request:
     branches: [master, main]
 
+# 说明：纯 lint + 单测 + 构建验证。
+# 后端 jest / 前端 vitest 均为单元测试（本地无 DB 亦全过），不需要 postgres/redis/minio service。
+# 集成/e2e 验证由部署到 VPS 后完成；镜像产物由 build.yml 负责。
+
 jobs:
   ci:
     runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: logicstudio
-          POSTGRES_PASSWORD: logicstudio123
-          POSTGRES_DB: logicstudio
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U logicstudio -d logicstudio"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      minio:
-        image: minio/minio:latest
-        env:
-          MINIO_ROOT_USER: minioadmin
-          MINIO_ROOT_PASSWORD: minioadmin
-        ports:
-          - 9000:9000
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/live"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - uses: actions/checkout@v4
