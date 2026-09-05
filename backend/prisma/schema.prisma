@@ -19,6 +19,7 @@ model User {
   updatedAt DateTime @updatedAt
 
   documents Document[]
+  members   Member[]
 }
 
 model Document {
