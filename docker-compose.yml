@@ -65,8 +65,9 @@ services:
 
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      # context 为仓库根：backend/src 引用根 schema/（../../../schema），需 context 覆盖
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: lsd_backend
     restart: unless-stopped
     # 生产经 frontend(nginx) 反代；回环映射仅供本机调试。纯生产可整行移除。
@@ -109,8 +110,9 @@ services:
 
   frontend:
     build:
-      context: ./editor-prototype
-      dockerfile: Dockerfile
+      # context 为仓库根：frontend src 引用根 schema/，需 context 覆盖
+      context: .
+      dockerfile: editor-prototype/Dockerfile
     container_name: lsd_frontend
     restart: unless-stopped
     ports:

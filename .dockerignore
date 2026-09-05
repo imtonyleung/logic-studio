@@ -1,0 +1,39 @@
+# Logic Studio 根 .dockerignore
+# Docker build context 为仓库根（backend/frontend 共享根 schema/ 目录），
+# 此文件控制发给 Docker daemon 的 context 体积，避免 node_modules/.git 等巨型目录被上传。
+# 注意：schema/ 是共享类型源，绝不可排除。
+
+# 依赖与构建产物（递归排除各层）
+**/node_modules
+**/dist
+**/build
+**/dist_check
+**/coverage
+**/*.tsbuildinfo
+
+# 环境与密钥（永不进镜像）
+**/.env
+**/.env.*
+
+# VCS
+.git
+.gitignore
+
+# 日志
+**/*.log
+
+# AI 工具项目数据
+.workbuddy
+.codebuddy
+
+# 本地演示页
+demo
+
+# 编辑器临时产物
+**/*.flowchart.bak
+**/*.vsdx.bak
+**/*.tmp
+
+# 本机数据库快照
+**/*.sqlite
+**/*.db

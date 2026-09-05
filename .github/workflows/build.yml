@@ -44,7 +44,9 @@ jobs:
       - name: Build & push backend image
         uses: docker/build-push-action@v6
         with:
-          context: ./backend
+          # context 为仓库根：backend 引用根 schema/（../../../schema）
+          context: .
+          file: backend/Dockerfile
           push: true
           tags: |
             ghcr.io/imtonyleung/logic-studio-backend:latest
@@ -53,7 +55,9 @@ jobs:
       - name: Build & push frontend image
         uses: docker/build-push-action@v6
         with:
-          context: ./editor-prototype
+          # context 为仓库根：frontend re-export 根 schema/
+          context: .
+          file: editor-prototype/Dockerfile
           push: true
           tags: |
             ghcr.io/imtonyleung/logic-studio-frontend:latest
