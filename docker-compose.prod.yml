@@ -94,6 +94,7 @@ services:
       MINIO_USE_SSL: ${MINIO_USE_SSL:-false}
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-}
       FRONTEND_URL: https://*
+      AI_ENCRYPTION_KEY: ${AI_ENCRYPTION_KEY:?请在 .env 设置 AI_ENCRYPTION_KEY（gen-env.sh 生成）}
     depends_on:
       postgres:
         condition: service_healthy
@@ -102,8 +103,8 @@ services:
       minio:
         condition: service_healthy
     healthcheck:
-      # 后端健康路由（全局前缀 api 下为 /api/health）
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      # 后端健康路由（Nest URI 版本化后实际为 /api/v1/health）
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/v1/health"]
       interval: 15s
       timeout: 5s
       retries: 5

@@ -18,8 +18,9 @@ fi
 PG_PASS="$(openssl rand -hex 24)"        # PostgreSQL 密码（48 hex）
 MINIO_PASS="$(openssl rand -hex 24)"     # MinIO root 密码（48 hex）
 JWT_SECRET="$(openssl rand -hex 32)"     # JWT 签名密钥（64 hex）
+AI_ENC_KEY="$(openssl rand -hex 32)"     # AI 密钥加密（64 hex，HealthCheckService 启动硬校验）
 
-if [ -z "$PG_PASS" ] || [ -z "$MINIO_PASS" ] || [ -z "$JWT_SECRET" ]; then
+if [ -z "$PG_PASS" ] || [ -z "$MINIO_PASS" ] || [ -z "$JWT_SECRET" ] || [ -z "$AI_ENC_KEY" ]; then
   echo "[ERROR] openssl 生成失败" >&2
   exit 1
 fi
@@ -34,8 +35,9 @@ POSTGRES_DB=logicstudio
 MINIO_ROOT_USER=logicstudio
 MINIO_ROOT_PASSWORD=${MINIO_PASS}
 JWT_SECRET=${JWT_SECRET}
+AI_ENCRYPTION_KEY=${AI_ENC_KEY}
 EOF
 
 echo "[OK] 已生成 $ENV_FILE"
-echo "     POSTGRES_PASSWORD / MINIO_ROOT_PASSWORD / JWT_SECRET 均为随机值"
+echo "     POSTGRES_PASSWORD / MINIO_ROOT_PASSWORD / JWT_SECRET / AI_ENCRYPTION_KEY 均为随机值"
 echo "     权限 600；已被 .gitignore 忽略。"
