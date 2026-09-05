@@ -2,7 +2,8 @@
  * useRealtimeLock · 实时锁状态推送（M6.3.1）
  *
  * 通过 WebSocket 订阅文档锁状态变更，实时刷新 LockManager。
- * 自动降级：WS 连接失败时静默回退到 HTTP 轮询（由 LockManager 原有 10s 轮询兜底）。
+ * 降级兜底：WS 不可用时，LockManager 自身保留 10s HTTP 轮询 + 30s 心跳续期
+ * （见 components/LockManager.tsx），本 hook 只负责「实时推送加速」，非唯一通道。
  */
 import { useEffect, useRef, useCallback } from 'react';
 
