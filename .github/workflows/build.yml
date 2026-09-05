@@ -1,0 +1,60 @@
+# Logic Studio - 镜像构建与推送 (C 方案 CI/CD)
+# push 到 master 后自动构建 backend/frontend 镜像并推送到 GHCR (ghcr.io/imtonyleung)。
+# VPS 上执行 ./deploy.sh prod-ci 即可拉取更新，无需在 VPS 构建。
+#
+# 镜像 tag: latest (VPS 默认) + sha-<7位> (精确回滚: IMAGE_TAG=sha-xxxxxxx)
+#
+# 注: 默认构建 linux/amd64。若 VPS 为 arm64，需加 setup-qemu + buildx 双平台，
+#     见 docker/build-push-action 文档的 platforms 参数。
+
+name: Build & Push Images
+
+on:
+  push:
+    branches: [master]
+    # 纯文档/CI 改动不触发镜像构建（省 Actions 分钟）
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
+  workflow_dispatch: # 手动触发（首次预热 / 重跑）
+
+# 新仓库 GITHUB_TOKEN 默认只读，必须显式授予 packages 写权限
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 短 SHA 用于 sha-<7位> 回滚 tag
+      - name: Compute short sha
+        id: meta
+        run: echo "sha_short=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ghcr.io/imtonyleung/logic-studio-backend:latest
+            ghcr.io/imtonyleung/logic-studio-backend:sha-${{ steps.meta.outputs.sha_short }}
+
+      - name: Build & push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./editor-prototype
+          push: true
+          tags: |
+            ghcr.io/imtonyleung/logic-studio-frontend:latest
+            ghcr.io/imtonyleung/logic-studio-frontend:sha-${{ steps.meta.outputs.sha_short }}
