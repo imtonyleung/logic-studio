@@ -48,8 +48,7 @@ export class FileUploadController {
   /** DELETE /api/upload/:key — 删除文件 */
   @Delete(':key')
   async deleteFile(@Param('key') key: string, @Request() req) {
-    // 实际实现需调用 MinIO 删除
-    this.logger.log(`File deleted: ${key}`);
+    await this.fileUploadService.deleteFile(key);
     return { deleted: true };
   }
 }
