@@ -30,5 +30,9 @@ COPY package.json ./
 
 EXPOSE 3000
 
+# 非 root 运行（最小权限）：产物目录归 node 用户，npx 缓存写 /home/node
+RUN chown -R node:node /app
+USER node
+
 # Prisma 迁移 + 启动
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main"]

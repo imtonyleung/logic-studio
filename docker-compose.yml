@@ -1,14 +1,20 @@
+# Logic Studio 生产部署说明：
+# 运行前须在仓库根目录执行 ./gen-env.sh 生成 .env（含随机 POSTGRES_PASSWORD /
+# MINIO_ROOT_PASSWORD / JWT_SECRET）。缺失时对应服务会启动失败（:? 强制校验），
+# 避免误用默认密码上线。
+
 services:
   postgres:
     image: postgres:17-alpine
     container_name: lsd_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: logicstudio
-      POSTGRES_PASSWORD: logicstudio
-      POSTGRES_DB: logicstudio
+      POSTGRES_USER: ${POSTGRES_USER:-logicstudio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD（gen-env.sh 生成）}
+      POSTGRES_DB: ${POSTGRES_DB:-logicstudio}
+    # 仅绑定本机回环：容器间内网访问不受影响，公网不可达（安全加固）
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -19,12 +25,14 @@ services:
       start_period: 10s
 
   redis:
+    # 注意：未设 requirepass（后端 lock.service 仅读 HOST/PORT，不支持密码）。
+    # 仅绑定本机回环，公网不可达（安全加固）。切勿改为 0.0.0.0。
     image: redis:8-alpine
     container_name: lsd_redis
     restart: unless-stopped
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -39,12 +47,13 @@ services:
     container_name: lsd_minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
+    # 仅绑定本机回环（公网不可达）。对外文件访问走 MINIO_PUBLIC_ENDPOINT（反代/Tunnel）。
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
-      MINIO_ROOT_USER: logicstudio
-      MINIO_ROOT_PASSWORD: logicstudio123
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-logicstudio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 设置 MINIO_ROOT_PASSWORD（gen-env.sh 生成）}
     volumes:
       - minio_data:/data
     healthcheck:
@@ -60,18 +69,22 @@ services:
       dockerfile: Dockerfile
     container_name: lsd_backend
     restart: unless-stopped
+    # 生产经 frontend(nginx) 反代；回环映射仅供本机调试。纯生产可整行移除。
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      DATABASE_URL: postgresql://logicstudio:logicstudio123@postgres:5432/logicstudio?schema=public
+      # 与 postgres 容器共用同一密码变量（修复原 logicstudio/logicstudio123 不一致导致的连接失败）
+      DATABASE_URL: postgresql://${POSTGRES_USER:-logicstudio}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-logicstudio}?schema=public
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: ${JWT_SECRET:-changeme-jwt-secret-minimum-32-chars}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 设置 JWT_SECRET（gen-env.sh 生成）}
       MINIO_ENDPOINT: minio
       MINIO_PORT: 9000
-      MINIO_ACCESS_KEY: logicstudio
-      MINIO_SECRET_KEY: logicstudio123
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-logicstudio}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET: logicstudio
+      MINIO_USE_SSL: ${MINIO_USE_SSL:-false}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-}
       FRONTEND_URL: https://*
     depends_on:
       postgres:
@@ -81,13 +94,18 @@ services:
       minio:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      # 后端健康路由（全局前缀 api 下为 /api/health）
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 30s
-    volumes:
-      - uploads:/app/uploads
+    # 文件存储已走 MinIO（FileUploadService），移除旧的本地 uploads 卷
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   frontend:
     build:
@@ -105,9 +123,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres_data:
   redis_data:
   minio_data:
-  uploads:

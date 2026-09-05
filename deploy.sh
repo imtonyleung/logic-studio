@@ -9,8 +9,8 @@ COMPOSE_FILE="docker-compose.yml"
 
 # 检查 .env
 if [ ! -f ".env" ]; then
-  echo "[WARN] .env not found, copying from .env.example..."
-  cp backend/.env.example .env
+  echo "[WARN] .env not found, generating with random secrets..."
+  ./gen-env.sh
 fi
 
 echo "=== Logic Studio Deployment ($ENV) ==="
