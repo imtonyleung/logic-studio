@@ -20,9 +20,13 @@ COPY backend/prisma ./prisma/
 COPY backend/src ./src/
 # 共享类型源（backend/src 的 ../../../schema 指向此处）
 COPY schema /repo/schema
+# Prisma 7 配置（datasource.url 已从 schema.prisma 迁出，CLI 命令需要此文件）
+COPY backend/prisma.config.ts ./
 
-# 全量依赖（含 devDeps，供 tsc 编译）+ Prisma 客户端生成 + 构建
-RUN npm ci && npx prisma generate && npm run build
+# 全量依赖（含 devDeps，供 tsc 编译）+ 构建
+# 注：后端运行时用原生 pg，无任何代码 import 生成的 Prisma Client，
+#     故不执行 prisma generate（省构建时间与镜像体积）；migrate 只需要 schema + prisma.config.ts。
+RUN npm ci && npm run build
 
 # ── 运行阶段 ──────────────────────────────────────────────
 FROM node:22-alpine AS runner
@@ -36,6 +40,7 @@ WORKDIR /app
 COPY --from=builder /repo/backend/dist ./dist
 COPY --from=builder /repo/backend/node_modules ./node_modules
 COPY --from=builder /repo/backend/prisma ./prisma
+COPY --from=builder /repo/backend/prisma.config.ts ./
 COPY --from=builder /repo/backend/package.json ./
 
 EXPOSE 3000
@@ -45,4 +50,6 @@ RUN chown -R node:node /app
 USER node
 
 # Prisma 迁移 + 启动
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main"]
+# 注意启动路径：src 以 ../../../schema 引用仓库根共享类型，tsc rootDir=仓库根，
+# 产物落在 dist/backend/src/main.js + dist/schema/…（非 dist/main.js）
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/backend/src/main.js"]
