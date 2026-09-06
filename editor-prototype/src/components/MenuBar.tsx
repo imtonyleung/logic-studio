@@ -12,6 +12,8 @@ interface Props {
   onBack?: () => void;
   onTemplate?: () => void;
   onNew?: () => void;
+  /** 点模板项 → 新建对应类型文档（type + 标题），由外层完成创建与跳转 */
+  onCreateFromTemplate?: (tpl: { type: string; title: string }) => void;
   onSave: () => void;
   onSaving: boolean;
   saveMsg?: string | null;
@@ -65,6 +67,7 @@ export function MenuBar({
   onBack,
   onTemplate,
   onNew,
+  onCreateFromTemplate,
   onSave,
   onSaving,
   saveMsg,
@@ -269,10 +272,66 @@ export function MenuBar({
               {templateOpen && (
                 <div style={styles.dropdown}>
                   <div style={styles.dropdownTitle}>选择模板</div>
-                  <div style={styles.dropdownItem}><span>📊</span><span style={{ marginLeft: 8 }}>流程图</span><span style={{ marginLeft: 'auto', fontSize: 16 }}>›</span></div>
-                  <div style={styles.dropdownItem}><span>🏗</span><span style={{ marginLeft: 8 }}>结构图</span></div>
-                  <div style={styles.dropdownItem}><span>⏱</span><span style={{ marginLeft: 8 }}>时序图</span></div>
-                  <div style={styles.dropdownItem}><span>🔄</span><span style={{ marginLeft: 8 }}>状态机</span></div>
+
+                  {/* 流程图：二级项 + hover 滑出三级 */}
+                  <div className="tpl-item tpl-has-sub" style={{ position: 'relative', ...styles.tplItem }}>
+                    <span style={styles.tplIcon}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="3" y="3" width="18" height="6" rx="1"/><rect x="3" y="15" width="18" height="6" rx="1"/>
+                        <path d="M12 9v2a2 2 0 0 0 2 2h1"/><path d="M3 21h18"/>
+                      </svg>
+                    </span>
+                    <span style={styles.tplText}>
+                      <span style={styles.tplName}>流程图</span>
+                      <span style={styles.tplDesc}>基础 / 复杂流程图</span>
+                    </span>
+                    <span style={styles.tplArrow}>›</span>
+                    <div className="tpl-sub" style={styles.tplSub}>
+                      <div style={styles.tplSubTitle}>流程图模板</div>
+                      <button style={styles.tplSubItem} onClick={() => onCreateFromTemplate?.({ type: 'flowchart', title: '基础流程图' })}>基础流程图</button>
+                      <button style={styles.tplSubItem} onClick={() => onCreateFromTemplate?.({ type: 'flowchart', title: '复杂流程图' })}>复杂流程图</button>
+                    </div>
+                  </div>
+
+                  <button style={styles.tplItem} onClick={() => onCreateFromTemplate?.({ type: 'structure', title: '结构图' })}>
+                    <span style={styles.tplIcon}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="5" y="3" width="14" height="5" rx="1"/><rect x="2" y="14" width="6" height="7" rx="1"/>
+                        <rect x="16" y="14" width="6" height="7" rx="1"/><path d="M12 8v3"/><path d="M5 14v-3h14v3"/>
+                      </svg>
+                    </span>
+                    <span style={styles.tplText}>
+                      <span style={styles.tplName}>结构图</span>
+                      <span style={styles.tplDesc}>系统架构 / 组织图</span>
+                    </span>
+                  </button>
+
+                  <button style={styles.tplItem} onClick={() => onCreateFromTemplate?.({ type: 'sequence', title: '时序图' })}>
+                    <span style={styles.tplIcon}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="2" y="3" width="20" height="4" rx="1"/><rect x="2" y="17" width="20" height="4" rx="1"/>
+                        <path d="M6 7v10" strokeDasharray="3 2"/><path d="M18 7v10" strokeDasharray="3 2"/>
+                        <path d="M12 11l4 3-4 3"/><path d="M12 11v6"/>
+                      </svg>
+                    </span>
+                    <span style={styles.tplText}>
+                      <span style={styles.tplName}>时序图</span>
+                      <span style={styles.tplDesc}>消息交互序列</span>
+                    </span>
+                  </button>
+
+                  <button style={styles.tplItem} onClick={() => onCreateFromTemplate?.({ type: 'stateMachine', title: '状态机' })}>
+                    <span style={styles.tplIcon}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="6" cy="6" r="3.2"/><circle cx="18" cy="12" r="3.2"/><circle cx="6" cy="18" r="3.2"/>
+                        <path d="M9 6h5a2 2 0 0 1 2 2v1"/><path d="M9 18h5a2 2 0 0 0 2-2v-1"/>
+                      </svg>
+                    </span>
+                    <span style={styles.tplText}>
+                      <span style={styles.tplName}>状态机</span>
+                      <span style={styles.tplDesc}>状态 + 转换</span>
+                    </span>
+                  </button>
                 </div>
               )}
             </div>
@@ -573,6 +632,15 @@ export function MenuBar({
           user-select: none;
         }
         .group:hover .group-grip { opacity: 0.5; }
+
+        /* 模板下拉：项 hover 背景 + 流程图 hover 滑出三级子菜单 */
+        .tpl-item { transition: background 0.12s; }
+        .tpl-item:hover { background: var(--lsd-panel); }
+        /* 三级子菜单默认隐藏。基础 display:none 必须放 CSS（而非内联 style），否则内联优先级会压过下面的 :hover 显示规则 */
+        .tpl-sub { display: none; }
+        .tpl-has-sub:hover .tpl-sub,
+        .tpl-has-sub:focus-within .tpl-sub { display: block; }
+        .tpl-sub button:hover { background: var(--lsd-panel); }
       `}</style>
     </>
   );
@@ -720,6 +788,66 @@ const styles: Record<string, React.CSSProperties> = {
     width: '100%',
     textAlign: 'left' as const,
     gap: 4,
+  } as React.CSSProperties,
+  /* ── 模板下拉项（定稿 1.5：含描述 + hover 三级子菜单，无 emoji）── */
+  tplItem: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    padding: '8px 8px',
+    border: 'none',
+    background: 'none',
+    borderRadius: 6,
+    cursor: 'pointer',
+    textAlign: 'left' as const,
+  } as React.CSSProperties,
+  tplIcon: {
+    width: 28,
+    height: 28,
+    flexShrink: 0,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 6,
+    background: 'var(--lsd-panel)',
+    color: 'var(--lsd-accent)',
+  },
+  tplText: { flex: 1, display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 },
+  tplName: { fontSize: 13, fontWeight: 500, color: 'var(--lsd-text)', lineHeight: 1.3 },
+  tplDesc: { fontSize: 11, color: 'var(--lsd-text-muted)', lineHeight: 1.2 },
+  tplArrow: { color: 'var(--lsd-text-muted)', fontSize: 14, lineHeight: 1 },
+  tplSub: {
+    position: 'absolute',
+    left: '100%',
+    top: 0,
+    /* 与父项紧贴无悬空间隙，保证 hover 从父项平滑滑入子菜单 */
+    minWidth: 170,
+    background: 'var(--lsd-panel-solid)',
+    border: '1px solid var(--lsd-border)',
+    borderRadius: 8,
+    boxShadow: 'var(--lsd-shadow-md)',
+    padding: '4px',
+    zIndex: 1001,
+  },
+  tplSubTitle: {
+    padding: '6px 10px 3px',
+    fontSize: 11,
+    color: 'var(--lsd-text-muted)',
+    fontWeight: 600,
+    letterSpacing: 0.3,
+  },
+  tplSubItem: {
+    display: 'block',
+    width: '100%',
+    padding: '7px 10px',
+    border: 'none',
+    background: 'none',
+    borderRadius: 5,
+    fontSize: 12.5,
+    color: 'var(--lsd-text)',
+    textAlign: 'left' as const,
+    cursor: 'pointer',
   } as React.CSSProperties,
   saveOk: {
     fontSize: 11,

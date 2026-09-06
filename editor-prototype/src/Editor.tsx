@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from './api';
 import FlowchartEditor from './FlowchartEditor';
 import { useLockManager, LockBanner } from './components/LockManager';
@@ -34,6 +35,7 @@ interface Props {
 }
 
 export default function Editor({ documentId, onBack, userId, username }: Props) {
+  const navigate = useNavigate();
   const [doc, setDoc] = useState<Doc | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -123,6 +125,28 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
     loadDoc();
   }, [documentId]);
 
+  /** 工具栏「模板」：新建对应类型文档并跳入编辑器（定稿 1.5 直接建语义） */
+  const handleCreateFromTemplate = async (tpl: { type: string; title: string }) => {
+    try {
+      const created = await api.documents.create({ title: tpl.title, type: tpl.type });
+      navigate('/editor/' + created.id);
+    } catch (e) {
+      console.error('Create from template failed', e);
+      setSaveMsg('创建模板文档失败');
+    }
+  };
+
+  /** 工具栏「新建」：新建空白流程图文档并跳入编辑器 */
+  const handleCreateBlank = async () => {
+    try {
+      const created = await api.documents.create({ title: '未命名文档', type: 'flowchart' });
+      navigate('/editor/' + created.id);
+    } catch (e) {
+      console.error('Create blank failed', e);
+      setSaveMsg('新建文档失败');
+    }
+  };
+
   const handleSave = async () => {
     if (!doc) return;
     setSaving(true);
@@ -205,6 +229,8 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
           saveMsg={saveMsg}
           onBack={onBack}
           onHistory={() => setShowVersionHistory(true)}
+          onCreateFromTemplate={handleCreateFromTemplate}
+          onNew={handleCreateBlank}
           docTitle={doc.title}
         />
         ) : (

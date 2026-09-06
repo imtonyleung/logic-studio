@@ -8,6 +8,7 @@ import { MenuBar } from './components/MenuBar';
 import type { ToolMode } from './components/MenuBar';
 import { getThemeMode, type ThemeMode } from './utils/theme';
 import { ExportModal } from './components/ExportModal';
+import { ExportPanel, type ExportFormat } from './components/ExportPanel';
 import { HintBar } from './components/HintBar';
 import { Ruler } from './components/Ruler';
 import { ReferenceLines } from './components/ReferenceLines';
@@ -61,6 +62,10 @@ interface Props {
   onBack?: () => void;
   /** 打开版本历史（M6.2） */
   onHistory?: () => void;
+  /** 点工具栏模板项 → 新建对应类型文档（由外层创建并跳转） */
+  onCreateFromTemplate?: (tpl: { type: string; title: string }) => void;
+  /** 工具栏「新建」→ 新建空白文档（由外层创建并跳转） */
+  onNew?: () => void;
 }
 
 /* ── graph ↔ Page 转换（兼容 pages 格式与 {nodes,edges} 格式） ── */
@@ -185,7 +190,7 @@ function rebuildGraph(orig: any, pages: Page[]): any {
   return { nodes: pages[0]?.nodes ?? [], edges: pages[0]?.edges ?? [] };
 }
 
-export default function FlowchartEditor({ graph, onChange, readOnly = false, docTitle, lockInfo, onSave, saving, saveMsg, onBack, onHistory }: Props) {
+export default function FlowchartEditor({ graph, onChange, readOnly = false, docTitle, lockInfo, onSave, saving, saveMsg, onBack, onHistory, onCreateFromTemplate, onNew }: Props) {
   const [viewModel, setViewModel] = useState<{ nodes: any[]; edges: any[] }>({ nodes: [], edges: [] });
   const [lanes, setLanes] = useState<Lane[]>([]);
   const [phases, setPhases] = useState<Phase[]>([]);
@@ -208,6 +213,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [layouting, setLayouting] = useState(false);
   /** 导出弹窗状态 */
   const [exportType, setExportType] = useState<'png' | 'svg' | 'gif' | null>(null);
+  /** 导出格式面板（工具栏「导出」统一入口） */
+  const [exportPanelOpen, setExportPanelOpen] = useState(false);
   /** 画布变换状态（来自 CanvasStage 回调） */
   const [zoom, setZoom] = useState(1);
   const [originX, setOriginX] = useState(0);
@@ -880,6 +887,39 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     downloadVsdx(doc, { title: docTitle });
   }, [docTitle, buildLsdDoc]);
 
+  /** 导出面板 → 格式分发：文档类直接下载；图片类交给 ExportModal 选分辨率 */
+  const handleExportPick = (format: ExportFormat) => {
+    setExportPanelOpen(false);
+    switch (format) {
+      case 'lsd':
+        handleExportLsd();
+        break;
+      case 'mermaid':
+        handleExportMermaid();
+        break;
+      case 'plantuml':
+        handleExportPlantUml();
+        break;
+      case 'html':
+        handleExportHtml();
+        break;
+      case 'word':
+        handleExportWord();
+        break;
+      case 'ppt':
+        handleExportPpt();
+        break;
+      case 'visio':
+        handleExportVisio();
+        break;
+      case 'png':
+      case 'svg':
+      case 'gif':
+        setExportType(format);
+        break;
+    }
+  };
+
   const handleImportGraph = useCallback(async (graph: any, title: string) => {
     const nextGraph = { ...graphRef.current, meta: { ...graphRef.current.meta, name: title } };
     onChangeRef.current?.(nextGraph);
@@ -1246,12 +1286,13 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--lsd-bg)' }}>
       <MenuBar
         onBack={onBack}
+        onCreateFromTemplate={onCreateFromTemplate}
         onSave={onSave ?? (() => {})}
         onSaving={saving ?? false}
         saveMsg={saveMsg}
-        onExport={handleExportLsd}
         onImport={() => setShowImport(true)}
-        onNew={() => {}}
+        onExport={() => setExportPanelOpen(true)}
+        onNew={onNew ?? (() => {})}
         onHistory={onHistory}
         onHistoryDisabled={readOnly}
         onUndo={handleUndo}
@@ -1533,6 +1574,12 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       </div>
       {/* 底部快捷键提示条 */}
       <HintBar />
+      {/* 导出格式面板（工具栏「导出」统一入口） */}
+      <ExportPanel
+        isOpen={exportPanelOpen}
+        onClose={() => setExportPanelOpen(false)}
+        onPick={handleExportPick}
+      />
       {/* 导出分辨率弹窗 */}
       <ExportModal
         open={exportType !== null}

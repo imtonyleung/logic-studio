@@ -13,9 +13,10 @@ import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { InstallPrompt } from './components/InstallPrompt';
 
-/** 受保护路由：未登录时跳转到 /login */
+/** 受保护路由：登录恢复中显示加载，未登录跳登录页 */
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) return <div style={{ padding: 40, color: 'var(--lsd-text-muted)' }}>加载中...</div>;
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
 }
 
@@ -23,9 +24,10 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function EditorWrapper() {
   const { docId } = useParams<{ docId: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
 
   if (!docId) return <Navigate to="/" replace />;
+  if (isLoading) return <div style={{ padding: 40, color: 'var(--lsd-text-muted)' }}>加载中...</div>;
   if (!user) return <Navigate to="/login" replace />;
 
   return <Editor documentId={docId} onBack={() => navigate('/')} userId={user.id} username={user.username} />;
