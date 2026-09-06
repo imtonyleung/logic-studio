@@ -31,7 +31,7 @@ function nextFrame(): Promise<void> {
 }
 
 /** 设置元素的 lineDashOffset（zrender 兼容：优先 setStyle，缺失时直接改 style 并 dirty） */
-function setDashOffset(el: any, offset: number) {
+function updateLineDashOffset(el: any, offset: number) {
   if (typeof el.setStyle === 'function') {
     el.setStyle('lineDashOffset', offset);
   } else if (el.style) {
@@ -94,7 +94,7 @@ export async function exportAnimatedGif(
     const frames: { width: number; height: number; data: Uint8ClampedArray }[] = [];
     for (let i = 0; i < effectiveFrames; i++) {
       const offset = -Math.round((dashTotal * i) / effectiveFrames);
-      for (const el of animatedEls) setDashOffset(el, offset);
+      for (const el of animatedEls) updateLineDashOffset(el, offset);
       if (z.refreshImmediately) z.refreshImmediately();
       frames.push(capture());
       onProgress?.(i + 1, effectiveFrames);
@@ -129,7 +129,15 @@ export async function exportAnimatedGif(
     downloadBlob(blob, `${safeName}.gif`);
   } finally {
     // 还原画布 dash 偏移
-    for (const { el, offset } of originals) setDashOffset(el, offset);
+    // 还原画布 dash 偏移（内联版本）
+    for (const { el, offset } of originals) {
+      if (typeof el.setStyle === 'function') {
+        el.setStyle('lineDashOffset', offset);
+      } else if (el.style) {
+        el.style.lineDashOffset = offset;
+      }
+      if (typeof el.dirty === 'function') el.dirty();
+    }
     if (z.refreshImmediately) z.refreshImmediately();
   }
 }

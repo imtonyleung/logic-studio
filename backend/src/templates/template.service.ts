@@ -29,10 +29,10 @@ export class TemplateService {
 
   async findAll(): Promise<Template[]> {
     const result = await this.db.query(
-      `SELECT id, name, description, category as type, json_metadata as "graphData", thumbnail_url as thumbnail, 
-              owner_id, created_by as "owner_id", created_at as "createdAt", updated_at as "updatedAt"
+      `SELECT id, name, description, type, graph_data as "graphData", 
+              owner_id, created_at as "createdAt", updated_at as "updatedAt"
        FROM templates
-       WHERE is_public = TRUE AND status = 'active'
+       WHERE is_system = TRUE
        ORDER BY name`,
     );
     return result.rows.map(row => ({
@@ -44,8 +44,8 @@ export class TemplateService {
 
   async findUserTemplates(userId: string): Promise<Template[]> {
     const result = await this.db.query(
-      `SELECT id, name, description, category as type, json_metadata as "graphData", thumbnail_url as thumbnail, 
-              owner_id, created_by as "owner_id", created_at as "createdAt", updated_at as "updatedAt"
+      `SELECT id, name, description, type, graph_data as "graphData", 
+              owner_id, created_at as "createdAt", updated_at as "updatedAt"
        FROM templates
        WHERE owner_id = $1
        ORDER BY updated_at DESC`,
@@ -60,10 +60,10 @@ export class TemplateService {
 
   async findById(id: string): Promise<Template | null> {
     const result = await this.db.query(
-      `SELECT id, name, description, category as type, json_metadata as "graphData", thumbnail_url as thumbnail, 
+      `SELECT id, name, description, type, graph_data as "graphData", 
               owner_id, created_at as "createdAt", updated_at as "updatedAt"
        FROM templates
-       WHERE id = $1 AND status = 'active'`,
+       WHERE id = $1`,
       [id],
     );
     const row = result.rows[0];
@@ -81,17 +81,16 @@ export class TemplateService {
   }): Promise<Template> {
     const now = new Date();
     const result = await this.db.query(
-      `INSERT INTO templates (id, name, description, category, owner_id, created_by, is_public, status, thumbnail_url, json_metadata, created_at, updated_at)
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, $4, FALSE, 'active', $5, $6, $7, $8)
-       RETURNING id, name, description, category as type, json_metadata as "graphData", thumbnail_url as thumbnail, 
+      `INSERT INTO templates (id, name, description, type, graph_data, owner_id, is_system, created_at, updated_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, FALSE, $6, $7)
+       RETURNING id, name, description, type, graph_data as "graphData", 
                  owner_id, created_at as "createdAt", updated_at as "updatedAt"`,
       [
         data.name,
         data.description,
         data.type,
-        data.owner_id,
-        data.thumbnail,
         JSON.stringify(data.graphData || {}),
+        data.owner_id,
         now,
         now,
       ],
@@ -108,18 +107,16 @@ export class TemplateService {
       `UPDATE templates
        SET name = COALESCE($1, name),
            description = COALESCE($2, description),
-           category = COALESCE($3, category),
-           thumbnail_url = COALESCE($4, thumbnail_url),
-           json_metadata = COALESCE($5, json_metadata),
-           updated_at = $6
-       WHERE id = $7
-       RETURNING id, name, description, category as type, json_metadata as "graphData", thumbnail_url as thumbnail, 
+           type = COALESCE($3, type),
+           graph_data = COALESCE($4, graph_data),
+           updated_at = $5
+       WHERE id = $6
+       RETURNING id, name, description, type, graph_data as "graphData", 
                  owner_id, created_at as "createdAt", updated_at as "updatedAt"`,
       [
         data.name,
         data.description,
         data.type,
-        data.thumbnail,
         data.graphData ? JSON.stringify(data.graphData) : null,
         now,
         id,
@@ -130,7 +127,7 @@ export class TemplateService {
 
   async remove(id: string): Promise<boolean> {
     const result = await this.db.query(
-      "UPDATE templates SET status = 'archived', updated_at = NOW() WHERE id = $1",
+      "DELETE FROM templates WHERE id = $1",
       [id],
     );
     return (result.rowCount ?? 0) > 0;

@@ -4,6 +4,7 @@ import { api } from '../api';
 import { EmptyState } from '../components/EmptyState';
 import { ImportModal } from '../components/ImportModal';
 import { TemplateModal } from '../components/TemplateModal';
+import { LlmSetupModal } from '../components/LlmSetupModal';
 
 type Doc = {
   id: string;
@@ -36,6 +37,7 @@ export default function DocumentListPage() {
   const [showImport, setShowImport] = useState(false);
   const [showTemplate, setShowTemplate] = useState(false);
   const [showActions, setShowActions] = useState<string | null>(null);
+  const [showLlmSetup, setShowLlmSetup] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const newTitleRef = useRef<HTMLInputElement>(null);
   const newDescRef = useRef<HTMLTextAreaElement>(null);
@@ -55,6 +57,18 @@ export default function DocumentListPage() {
 
   useEffect(() => {
     load(page, search);
+  }, []);
+
+  // 首登 LLM 引导：未配置任何 AI Provider 时强制弹出引导向导
+  useEffect(() => {
+    (async () => {
+      try {
+        const status = await api.ai.getTokenStatus();
+        if (!status.configured) setShowLlmSetup(true);
+      } catch {
+        // 网络/服务异常时静默跳过引导，避免锁死列表页
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -396,6 +410,10 @@ export default function DocumentListPage() {
         isOpen={showTemplate}
         onClose={() => setShowTemplate(false)}
         onClone={(id) => navigate('/editor/' + id)}
+      />
+      <LlmSetupModal
+        isOpen={showLlmSetup}
+        onComplete={() => setShowLlmSetup(false)}
       />
     </div>
   );

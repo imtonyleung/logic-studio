@@ -1,8 +1,9 @@
 /**
  * Logic Studio PWA Service Worker
  * Cache strategy: Cache-first for assets, Network-first for API calls
+ * Version: auto-injected at build time via Vite defineConfig
  */
-const CACHE_NAME = 'logic-studio-v1';
+const CACHE_NAME = 'logic-studio-' + (typeof __SW_VERSION__ !== 'undefined' ? __SW_VERSION__ : 'dev');
 const OFFLINE_PAGE = '/offline/';
 
 // Static assets to pre-cache

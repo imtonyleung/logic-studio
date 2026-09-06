@@ -6,6 +6,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as zrender from 'zrender';
+// zrender 6 ESM：显式注册 canvas painter（否则 init 时 painter 注册表为空报错）
+import 'zrender/lib/canvas/canvas';
 import type { ViewNode, ViewEdge } from '../bridge/to-view';
 import { getCssVar } from '../utils/theme';
 

@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState, forwardRef, useImperativeHandle } from 'react';
 import * as zrender from 'zrender';
+// zrender 6 ESM 下 painter 需显式注册（all.js 注册副作用在打包时被 tree-shake，
+// 否则 zrender.init() 时报 "qe[o] is not a constructor"，painter 注册表为空）
+import 'zrender/lib/canvas/canvas';
 import type { ViewNode, ViewEdge } from '../../bridge/to-view';
 import { nodeToSpecs, edgeToSpecs } from './specs';
 import { getCssVar } from '../../utils/theme';

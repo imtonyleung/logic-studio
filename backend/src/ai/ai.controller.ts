@@ -28,16 +28,15 @@ export class AiController {
 
   @Get('token')
   async getTokenStatus(@Request() req) {
-    const providers = await this.aiService.listProviders(req.user.userId);
-    const tokens = await Promise.all(
-      providers.map(p => this.aiService.getTokenInfo(req.user.userId, p as any)),
-    );
+    const list = await this.aiService.listAllTokens(req.user.userId);
     return {
-      configured: providers.length > 0,
-      providers: tokens.filter((t): t is NonNullable<typeof t> => t !== null).map(t => ({
+      // configured = 存在「使用中」的配置（金鳞池 llmEnabled 语义）
+      configured: list.some(t => t.isActive),
+      providers: list.map(t => ({
         provider: t.provider,
         model: t.model,
         baseUrl: t.baseUrl,
+        isActive: t.isActive,
         updatedAt: t.updatedAt?.toISOString(),
         usageCount: t.usageCount,
       })),
@@ -46,22 +45,60 @@ export class AiController {
 
   @Post('token')
   @HttpCode(HttpStatus.OK)
-  async saveToken(@Request() req, @Body() body: { apiKey: string; provider?: string; baseUrl?: string; model?: string }) {
+  async saveToken(@Request() req, @Body() body: { apiKey?: string; name?: string; provider?: string; baseUrl?: string; model?: string }) {
+    if (!body.baseUrl || !body.baseUrl.trim()) {
+      throw new BadRequestException('请填写 Base URL');
+    }
+    if (!body.model || !body.model.trim()) {
+      throw new BadRequestException('请填写模型名');
+    }
+    // 连接命名 = 自由文本（同 name upsert：同名覆盖该配置；Key 留空 = 编辑保留旧 Key）。留空默认「我的模型」
+    const name = String(body.name ?? body.provider ?? '').trim().slice(0, 100) || '我的模型';
+    const saved = await this.aiService.setupToken(req.user.userId, name, body.apiKey || '', {
+      baseUrl: body.baseUrl.trim(),
+      model: body.model.trim(),
+    });
+    return { saved: true, provider: saved.provider, model: saved.model };
+  }
+
+  /** POST /api/v1/ai/token/test — 测试 API Key 连通性（不落库），供 LLM 引导向导『测试』按钮调用 */
+  @Post('token/test')
+  @HttpCode(HttpStatus.OK)
+  async testToken(@Request() req, @Body() body: { apiKey: string; baseUrl?: string; model?: string }) {
     if (!body.apiKey || body.apiKey.length < 8) {
       throw new BadRequestException('API Key 长度至少 8 个字符');
     }
-    const provider = (body.provider || 'openai') as any;
-    const saved = await this.aiService.setupToken(req.user.userId, provider, body.apiKey, {
-      baseUrl: body.baseUrl,
-      model: body.model,
+    if (!body.baseUrl || !body.baseUrl.trim() || !body.model || !body.model.trim()) {
+      throw new BadRequestException('请填写 Base URL 与模型名');
+    }
+    // 命名与连通性无关：一律走 OpenAI 兼容端点验证（OpenAiProvider + 用户 baseUrl/model）
+    return this.aiService.testConnection('openai', body.apiKey, {
+      baseUrl: body.baseUrl.trim(),
+      model: body.model.trim(),
     });
-    return { saved: true, provider: saved.provider, model: saved.model };
+  }
+
+  /** POST /api/v1/ai/token/models — 拉取 OpenAI 兼容 /models 列表（供表单「拉取模型」按钮，不落库） */
+  @Post('token/models')
+  @HttpCode(HttpStatus.OK)
+  async fetchModels(@Request() req, @Body() body: { baseUrl?: string; apiKey?: string }) {
+    return { models: await this.aiService.fetchModels(body.baseUrl || '', body.apiKey || '') };
+  }
+
+  /** POST /api/v1/ai/token/:provider/activate — 把指定连接设为「使用中」（provider 参数已由 Express 解码） */
+  @Post('token/:provider/activate')
+  @HttpCode(HttpStatus.OK)
+  async activateToken(@Request() req, @Param('provider') provider: string) {
+    const ok = await this.aiService.activateToken(req.user.userId, provider);
+    if (!ok) throw new BadRequestException('连接不存在');
+    return { activated: true, provider };
   }
 
   @Delete('token/:provider')
   @HttpCode(HttpStatus.OK)
   async deleteToken(@Request() req, @Param('provider') provider: string) {
-    await this.aiService.deleteToken(req.user.userId, provider as any);
+    const ok = await this.aiService.deleteToken(req.user.userId, provider);
+    if (!ok) throw new BadRequestException('连接不存在');
     return { deleted: true };
   }
 

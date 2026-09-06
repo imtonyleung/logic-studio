@@ -41,6 +41,11 @@ export class RolesGuard implements CanActivate {
     }
 
     const role = await this.permissionService.getUserRole(user.userId);
+    // 超级管理员拥有全部权限：DB 播种的 superadmin 角色不在 admin/editor/viewer
+    // 三档体系内，若按常规检查会 403，故在此直接放行（含全部 @Roles 路由）。
+    if (role === 'superadmin') {
+      return true;
+    }
     if (!requiredRoles.includes(role)) {
       throw new ForbiddenException(
         `权限不足：需要角色 ${requiredRoles.join(' 或 ')}，当前为 ${role}`,

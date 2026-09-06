@@ -155,21 +155,94 @@ export class AIService {
 
   // ── Token Management (delegated to AiTokenManager) ──
 
+  /** 当前「使用中」连接名列表 */
   async listProviders(userId: string): Promise<string[]> {
     return this.tokenManager.listProviders(userId);
+  }
+
+  /** 全部配置（含备用），设置页/首登向导列表展示 */
+  async listAllTokens(userId: string): Promise<Array<UserAiToken & { isActive: boolean }>> {
+    return this.tokenManager.listAllTokens(userId);
   }
 
   async getTokenInfo(userId: string, provider: TokenProvider): Promise<UserAiToken | null> {
     return this.tokenManager.getTokenInfo(userId, provider);
   }
 
+  /**
+   * 保存（新增或编辑）一条连接配置并置为「使用中」。
+   * apiKey 留空 = 保留该连接已存的旧 Key（编辑场景）；同名覆盖，异名新增。
+   */
   async setupToken(userId: string, provider: TokenProvider, apiKey: string, config: { baseUrl?: string; model?: string } = {}): Promise<UserAiToken> {
-    if (!apiKey || apiKey.length < 8) throw new BadRequestException('API Key 太短，至少 8 个字符');
-    return this.tokenManager.setToken(userId, provider, apiKey, { provider, ...config });
+    let effKey = (apiKey || '').trim();
+    if (!effKey) {
+      const old = await this.tokenManager.getAnyTokenKey(userId, provider);
+      if (!old) throw new BadRequestException('请填写 API Key（新配置没有旧 Key 可保留）');
+      effKey = old; // 编辑保留旧 Key
+    }
+    if (effKey.length < 8) throw new BadRequestException('API Key 太短，至少 8 个字符');
+    return this.tokenManager.setToken(userId, provider, effKey, { provider, ...config });
   }
 
-  async deleteToken(userId: string, provider: TokenProvider): Promise<void> {
-    await this.tokenManager.deleteToken(userId, provider);
+  /** 把指定连接设为「使用中」；目标不存在返回 false */
+  async activateToken(userId: string, provider: TokenProvider): Promise<boolean> {
+    return this.tokenManager.activateToken(userId, provider);
+  }
+
+  async deleteToken(userId: string, provider: TokenProvider): Promise<boolean> {
+    return this.tokenManager.deleteToken(userId, provider);
+  }
+
+  /** 拉取 OpenAI 兼容 /models 列表（供「拉取模型」按钮，不落库） */
+  async fetchModels(baseUrl: string, apiKey: string): Promise<string[]> {
+    const base = (baseUrl || '').trim().replace(/\/+$/, '');
+    const key = (apiKey || '').trim();
+    if (!base || !key) throw new BadRequestException('请先填写 Base URL 与 API Key 再拉取模型');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(base + '/models', {
+        headers: { Authorization: 'Bearer ' + key },
+        signal: ctrl.signal,
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const d: any = await res.json();
+      const list: string[] = (Array.isArray(d?.data) ? d.data : [])
+        .map((m: any) => (typeof m === 'string' ? m : m?.id || m?.name || ''))
+        .filter((x: string) => !!x);
+      return list;
+    } catch (err) {
+      throw new BadRequestException(`拉取模型失败: ${(err as Error).message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * 测试 API Key 连通性（不落库）：用传入凭据发一次最小 chat 请求验证。
+   * 供「首次登录 LLM 引导向导」的『测试』按钮调用 —— 保存前先验证 key 可用。
+   */
+  async testConnection(
+    provider: string,
+    apiKey: string,
+    config: { baseUrl?: string; model?: string } = {},
+  ): Promise<{ ok: true; provider: string; model: string; latencyMs: number }> {
+    if (!apiKey || apiKey.length < 8) throw new BadRequestException('API Key 太短，至少 8 个字符');
+    const providerInstance = AiProviderFactory.create(provider as any, this.configService);
+    providerInstance.setCredentials(apiKey, {
+      baseUrl: config.baseUrl ?? undefined,
+      model: config.model ?? undefined,
+    });
+    const start = Date.now();
+    try {
+      await providerInstance.chat(
+        [{ role: 'user' as const, content: 'ping' }],
+        { max_tokens: 8 } as Record<string, unknown>,
+      );
+      return { ok: true, provider, model: config.model ?? '', latencyMs: Date.now() - start };
+    } catch (err) {
+      throw new BadRequestException(`连接测试失败: ${(err as Error).message}`);
+    }
   }
 
   // ── Route A: Document → Diagram ──

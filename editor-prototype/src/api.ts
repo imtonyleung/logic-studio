@@ -307,19 +307,45 @@ export const api = {
   // ── AI API ──────────────────────────────────────────────────────────────
   ai: {
     getTokenStatus() {
-      return request<{ configured: boolean; providers?: Array<{ provider: string; model: string; baseUrl: string; updatedAt?: string; usageCount: number }> }>(
+      return request<{ configured: boolean; providers?: Array<{ provider: string; model: string; baseUrl: string; isActive: boolean; updatedAt?: string; usageCount: number }> }>(
         '/ai/token',
       );
     },
-    saveToken(apiKey: string, provider?: string, baseUrl?: string, model?: string) {
+    /**
+     * 保存一条 LLM 连接配置（按 name 同名覆盖 / upsert，保存后自动置为「使用中」）。
+     * @param name 连接命名（自由文本，如「我的主力模型」），留空后端默认「我的模型」
+     * @param apiKey 留空 = 编辑已有配置时保留旧 Key（新配置留空会报错）
+     */
+    saveToken(apiKey: string, name: string, baseUrl: string, model: string) {
       return request<{ saved: boolean; provider: string; model: string }>(
         '/ai/token',
-        { method: 'POST', body: JSON.stringify({ apiKey, provider, baseUrl, model }) },
+        { method: 'POST', body: JSON.stringify({ apiKey, name, baseUrl, model }) },
       );
     },
-    deleteToken(provider: string) {
+    /** 测试 API Key 连通性（不落库）—— 命名与连通无关，只需 baseUrl+model+key（OpenAI 兼容）。 */
+    testToken(apiKey: string, baseUrl: string, model: string) {
+      return request<{ ok: boolean; provider: string; model: string; latencyMs: number }>(
+        '/ai/token/test',
+        { method: 'POST', body: JSON.stringify({ apiKey, baseUrl, model }) },
+      );
+    },
+    /** 拉取 OpenAI 兼容 /models 列表（供表单「拉取模型」按钮） */
+    fetchModels(baseUrl: string, apiKey: string) {
+      return request<{ models: string[] }>(
+        '/ai/token/models',
+        { method: 'POST', body: JSON.stringify({ baseUrl, apiKey }) },
+      );
+    },
+    /** 把指定连接设为「使用中」（列表「启用」） */
+    activateToken(name: string) {
+      return request<{ activated: boolean; provider: string }>(
+        `/ai/token/${encodeURIComponent(name)}/activate`,
+        { method: 'POST' },
+      );
+    },
+    deleteToken(name: string) {
       return request<{ deleted: boolean }>(
-        `/ai/token/${provider}`,
+        `/ai/token/${encodeURIComponent(name)}`,
         { method: 'DELETE' },
       );
     },

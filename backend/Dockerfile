@@ -26,7 +26,10 @@ COPY backend/prisma.config.ts ./
 # 全量依赖（含 devDeps，供 tsc 编译）+ 构建
 # 注：后端运行时用原生 pg，无任何代码 import 生成的 Prisma Client，
 #     故不执行 prisma generate（省构建时间与镜像体积）；migrate 只需要 schema + prisma.config.ts。
-RUN npm ci && npm run build
+# npm ci 单独一层：源码(src)变更时该层缓存命中，无需重拉依赖（合并进 build 层会导致
+# 每次源码改动都全量重装依赖 —— 在无外网/慢网的构建环境会直接失败）
+RUN npm ci
+RUN npm run build
 
 # ── 运行阶段 ──────────────────────────────────────────────
 FROM node:22-alpine AS runner

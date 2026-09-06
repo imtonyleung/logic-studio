@@ -11,11 +11,6 @@ interface Props {
   onThemeChange?: (mode: ThemeMode) => void;
 }
 
-const MODE_LABEL: Record<string, string> = {
-  dark: '深色',
-  light: '浅色',
-};
-
 export function ThemeSelector({ onThemeChange }: Props) {
   const [active, setActive] = React.useState<ThemeMode>(getThemeMode);
   const lastKnownModeRef = useRef<ThemeMode>(active);
@@ -42,79 +37,63 @@ export function ThemeSelector({ onThemeChange }: Props) {
   };
 
   return (
-    <div style={styles.container}>
-      <span style={styles.label}>主题</span>
-      <div style={styles.grid}>
-        {THEME_MODES.map((mode) => {
-          const isActive = mode === active;
-          return (
+    <div style={styles.row}>
+      {THEME_MODES.map((mode) => {
+        const isActive = mode === active;
+        return (
+          <button
+            key={mode}
+            onClick={() => handleSelect(mode)}
+            title={mode === 'dark' ? '深色模式' : '浅色模式'}
+            style={{
+              ...styles.btn,
+              ...(isActive ? styles.btnActive : {}),
+            }}
+          >
             <div
-              key={mode}
               style={{
-                ...styles.swatch,
-                ...(isActive ? styles.swatchActive : {}),
+                width: 12,
+                height: 12,
+                borderRadius: '50%',
+                background: mode === 'dark' ? '#0B1220' : '#F2F4F7',
+                border: mode === 'dark' ? '1px solid #8493A6' : '1px solid #5C6B7E',
+                flexShrink: 0,
               }}
-              onClick={() => handleSelect(mode)}
-              title={MODE_LABEL[mode]}
-            >
-              <div
-                style={{
-                  ...styles.swatchInner,
-                  background: mode === 'dark' ? '#0B1220' : '#F2F4F7',
-                  border:
-                    mode === 'dark'
-                      ? '1px solid #8493A6'
-                      : '1px solid #5C6B7E',
-                }}
-              />
-              <span style={{ color: 'var(--lsd-text-muted)', fontSize: 10 }}>
-                {MODE_LABEL[mode]}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+            />
+            <span style={styles.label}>{mode === 'dark' ? '深色' : '浅色'}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  container: {
-    padding: '8px 12px',
-    borderBottom: '1px solid var(--lsd-border)',
+  row: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 2,
   },
-  label: {
-    display: 'block',
-    color: 'var(--lsd-text-muted)',
-    fontSize: 11,
-    fontWeight: 600,
-    marginBottom: 6,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  grid: {
-    display: 'flex',
-    gap: 8,
-  },
-  swatch: {
-    display: 'flex',
-    flexDirection: 'column',
+  btn: {
+    display: 'inline-flex',
     alignItems: 'center',
     gap: 4,
+    padding: '4px 6px',
+    border: 'none',
+    background: 'none',
+    borderRadius: 4,
     cursor: 'pointer',
-    padding: '4px 8px',
-    borderRadius: 'var(--lsd-radius-sm)',
-    border: '1px solid transparent',
-    transition: 'all 0.2s',
-  },
-  swatchActive: {
-    borderColor: 'var(--lsd-accent)',
+    color: 'var(--lsd-text-muted)',
+    fontSize: 12,
+    lineHeight: 1.3,
+    whiteSpace: 'nowrap',
+  } as React.CSSProperties,
+  btnActive: {
     background: 'var(--lsd-panel)',
+    color: 'var(--lsd-accent)',
   },
-  swatchInner: {
-    width: 24,
-    height: 24,
-    borderRadius: '50%',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+  label: {
+    fontSize: 11,
+    lineHeight: 1,
   },
 };

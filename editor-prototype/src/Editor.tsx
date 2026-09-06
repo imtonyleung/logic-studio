@@ -163,17 +163,6 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
     }, 1000);
   };
 
-  const handleExport = async () => {
-    if (!doc || !doc.graphData) return;
-    const blob = new Blob([JSON.stringify(doc.graphData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${doc.title}.lsd`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   // beforeunload 保护：防止自动保存未完成时关闭页面
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -203,35 +192,6 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
         ttlSeconds={lockInfo?.ttlSeconds}
       />
 
-      <header style={{ ...styles.header, flexDirection: 'row' as const } as React.CSSProperties}>
-        <div style={{ ...styles.left, flexDirection: 'row' as const } as React.CSSProperties}>
-          <button style={styles.backBtn} onClick={onBack}>← 返回</button>
-          <span style={styles.docTitle}>{doc.title}</span>
-          {isReadOnly && <span style={styles.readOnlyBadge}>只读</span>}
-        </div>
-        <div style={{ ...styles.right, flexDirection: 'row' as const } as React.CSSProperties}>
-          <button style={styles.exportBtn} onClick={() => setShowVersionHistory(true)} disabled={isReadOnly} title="版本历史 / 回滚 / 对比 / 审计（M6.2）">
-            历史
-          </button>
-          <button
-            style={{
-              ...styles.saveBtn,
-              ...(busy ? styles.busyBtn : {}),
-              ...(saving ? styles.savingBtn : {}),
-            }}
-            onClick={handleSave}
-            disabled={busy || saving || isReadOnly}
-          >
-            {saving ? '保存中...' : busy ? '处理中...' : '保存'}
-          </button>
-          <button style={styles.exportBtn} onClick={handleExport} disabled={isReadOnly}>
-            导出
-          </button>
-        </div>
-      </header>
-
-      {saveMsg && saveMsg.includes('失败') && <div style={styles.errorBar}>{saveMsg}</div>}
-
       <main className="lsd-editor-main" style={{ ...styles.main, flexDirection: 'row' as const } as React.CSSProperties}>
         {doc.graphData ? (
         <FlowchartEditor
@@ -243,6 +203,9 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
           onSave={handleSave}
           saving={saving}
           saveMsg={saveMsg}
+          onBack={onBack}
+          onHistory={() => setShowVersionHistory(true)}
+          docTitle={doc.title}
         />
         ) : (
           <div style={{ ...styles.placeholder, flexDirection: 'column' as const } as React.CSSProperties}>
@@ -279,35 +242,6 @@ export default function Editor({ documentId, onBack, userId, username }: Props) 
 
 const styles = {
   wrapper: { display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--lsd-bg)', color: 'var(--lsd-text)' },
-  header: {
-    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-    padding: '10px 16px', borderBottom: '1px solid var(--lsd-border)', background: 'var(--lsd-panel-solid)',
-  },
-  left: { display: 'flex', alignItems: 'center', gap: 12 },
-  right: { display: 'flex', alignItems: 'center', gap: 10 },
-  backBtn: {
-    padding: '6px 12px', borderRadius: 'var(--lsd-radius-sm)', border: '1px solid var(--lsd-border)',
-    background: 'transparent', color: 'var(--lsd-text)', fontSize: 13, cursor: 'pointer',
-  },
-  docTitle: { fontSize: 16, fontWeight: 600, color: 'var(--lsd-text)' },
-  readOnlyBadge: {
-    padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-    background: 'var(--lsd-sem-security-fill)', color: 'var(--lsd-sem-security)', border: '1px solid var(--lsd-sem-security)',
-  },
-  saveBtn: {
-    padding: '8px 16px', borderRadius: 'var(--lsd-radius-sm)', border: 'none',
-    background: 'var(--lsd-accent)', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
-  },
-  busyBtn: { opacity: 0.6, cursor: 'not-allowed' },
-  savingBtn: { opacity: 0.8, cursor: 'wait' },
-  exportBtn: {
-    padding: '8px 16px', borderRadius: 'var(--lsd-radius-sm)', border: '1px solid var(--lsd-border)',
-    background: 'transparent', color: 'var(--lsd-text)', fontSize: 13, cursor: 'pointer',
-  },
-  errorBar: {
-    padding: '8px 16px', background: 'var(--lsd-sem-security-fill)', color: 'var(--lsd-sem-security)',
-    fontSize: 13, borderBottom: '1px solid var(--lsd-sem-security)',
-  },
   loading: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--lsd-text-muted)' },
   main: { flex: 1, position: 'relative', overflow: 'hidden' },
   placeholder: {

@@ -1,0 +1,31 @@
+# Logic Studio 本地开发 override
+# 用法：docker compose -p logicstudio -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#
+# 仅覆盖本机需要调整的项，其余全部继承 docker-compose.yml：
+#   1) postgres 宿主机端口映射 5432 → 55432
+#      —— 本机装有原生 PostgreSQL 18 服务占用 5432（0.0.0.0:5432），
+#         且 Docker Desktop(WSL2) 自身保留 5433 段，故选 55432。
+#         容器内 backend→postgres 走 Docker 内部网络不受影响，
+#         此映射仅供宿主机直连调试用。
+#   2) frontend 宿主机端口 80 → 8088
+#      —— 本机 80 端口常被占用（IIS/其他服务），本地访问统一走 8088。
+
+services:
+  postgres:
+    # 注意：compose override 对 ports 是【追加】语义，须用 !override 强制替换整列表，
+    #       否则旧 5432 映射会保留导致与原生 PG 冲突。
+    ports: !override
+      - "127.0.0.1:55432:5432"
+
+  frontend:
+    ports: !override
+      - "8088:80"
+
+  backend:
+    # 让 Node 原生 fetch(undici) 走 HTTP(S)_PROXY 出网（需 Node ≥22.16 EnvHttpProxyAgent）：
+    # 本机 clashmi 以 fake-ip 劫持全部 DNS（容器解析公网域名拿到不可路由的假地址 172.19.0.35），
+    # 容器直连必然超时；此开关让 fetch 经宿主 Clash(29127) 用真实 DNS 解析出网。
+    # 仅本地 UAT 需要——VPS 无 HTTP(S)_PROXY env，此开关无副作用 = 纯直连用户 base URL。
+    # （放 local 专用文件：基础部署物 docker-compose.yml 不含任何代理字样）
+    environment:
+      NODE_USE_ENV_PROXY: "1"

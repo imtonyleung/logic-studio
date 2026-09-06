@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-page-node-id="s6IZkhiauLCkPSgMWtOtcb">
+<head data-page-node-id="FcuVRgCMhG8dUGH8DzSuyZ">
+<meta charset="UTF-8" data-page-node-id="blbA6NDcygL7tKVDUjlPgC">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="neZbpmUyPI8WfbeXOX8n0b">
+<title>Logic Studio · 编辑器顶部外壳条 · 视觉评审演示</title>
+<style>
+  /* ===== 与 index.css 一致的 token 色板（仅拷贝本演示所需） ===== */
+  :root {
+    --font: 'Inter', 'Noto SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+  :root, [data-theme='dark'] {
+    --bg: #0b1220; --panel: rgba(19,28,46,.55); --panel-solid: #131c2e;
+    --text: #e6edf3; --muted: #8493a6; --border: #1e2a40; --border-strong: #334b6e;
+    --accent: #5fb7c4; --shadow: 0 4px 14px rgba(0,0,0,.35);
+    --blue: #3B82F6; --purple: #8b5cf6; --green: #10b981;
+    --red: #d68aa0; --red-bg: rgba(214,138,160,.14);
+  }
+  [data-theme='light'] {
+    --bg: #f2f4f7; --panel: rgba(255,255,255,.72); --panel-solid: #ffffff;
+    --text: #1f2733; --muted: #5c6b7e; --border: #d8dee6; --border-strong: #aeb9c6;
+    --accent: #3e8c97; --shadow: 0 4px 14px rgba(15,23,42,.10);
+    --blue: #2563eb; --purple: #7c3aed; --green: #059669;
+    --red: #b05e76; --red-bg: rgba(176,94,118,.10);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); padding: 24px; transition: background .2s; }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+
+  /* ===== 顶部：演示标题 + 主题切换 ===== */
+  .demo-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .demo-top h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  .demo-top .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel-solid); }
+  .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; padding: 6px 14px; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; }
+
+  .note { font-size: 12.5px; color: var(--muted); line-height: 1.7; margin: 10px 0 18px; }
+  .note b { color: var(--text); }
+
+  /* ===== 方案卡片 ===== */
+  .card { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); margin-bottom: 22px; overflow: hidden; box-shadow: var(--shadow); }
+  .card-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel-solid); flex-wrap: wrap; }
+  .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 20px; letter-spacing: .3px; }
+  .tag.reco { background: var(--accent); color: #fff; }
+  .tag.plain { background: var(--panel); border: 1px solid var(--border); color: var(--muted); }
+ card-title { font-size: 13.5px; font-weight: 650; }
+  .card-desc { font-size: 11.5px; color: var(--muted); margin-left: auto; text-align: right; }
+
+  /* ===== 编辑器画布区（模拟被裁剪的编辑器背景） ===== */
+  .stage { padding: 16px 14px 14px; }
+  .canvas-hint { height: 120px; border: 1px dashed var(--border-strong); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; letter-spacing: 2px; background: var(--bg); margin-top: 0; }
+
+  /* ===== 复用 MenuBar 的最小按钮样式 ===== */
+  .bar { background: var(--panel-solid); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+  .bar + .bar { margin-top: 6px; }
+  .row { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+  .row + .row { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .grp { display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px 2px 16px; position: relative; border-radius: 6px; }
+  .grp + .grp { border-left: 1px solid var(--border); border-radius: 0; }
+  .grip { position: absolute; left: 4px; font-size: 10px; color: var(--muted); opacity: .5; }
+  .grp-name { font-size: 9.5px; color: var(--muted); letter-spacing: .5px; margin-right: 4px; border: 1px dashed transparent; }
+  .btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; border-radius: 4px; cursor: default; white-space: nowrap; }
+  .btn.sv { color: var(--accent); font-weight: 600; }
+  .btn.dim { opacity: .4; }
+  .btn.gone { text-decoration: line-through; opacity: .45; }
+  .btn.hl { outline: 1.5px dashed var(--accent); outline-offset: 1px; }
+  .btn .t { font-size: 11px; }
+  .btn .ic { font-size: 13px; line-height: 1; }
+  svg { display: inline-block; vertical-align: -2px; }
+
+  /* ===== 外壳条变体 ===== */
+  .shell { display: flex; align-items: center; gap: 8px; background: var(--panel-solid); padding: 6px 10px; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 8px 0 0; }
+  .shell.flush { border-radius: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .shell .back { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text); padding: 4px 8px; border-radius: 6px; cursor: default; }
+  .shell .back:hover { background: var(--panel); }
+  .shell .back .arr { color: var(--accent); font-size: 13px; }
+  .shell .doctitle { font-size: 13px; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shell .sep { width: 1px; height: 16px; background: var(--border); }
+  .shell .spacer { flex: 1; }
+  .ro-badge { font-size: 10.5px; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 4px; padding: 1px 6px; }
+
+  .shell-a { /* 方案 A：细外壳行，紧贴工具栏上方 */ }
+  .legend { margin-top: 10px; font-size: 11.5px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .sw.blue { background: var(--blue); } .sw.purple { background: var(--purple); } .sw.green { background: var(--green); }
+  .sw.red { background: var(--red); } .sw.dash { background: transparent; border: 1.5px dashed var(--accent); }
+
+  .caption { font-size: 12px; color: var(--muted); padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel-solid); line-height: 1.75; }
+  .caption b { color: var(--text); }
+  .caption .ok { color: var(--green); } .caption .bad { color: var(--red); }
+
+  .compare-note { background: var(--panel); border: 1px dashed var(--border-strong); border-radius: 10px; padding: 10px 14px; font-size: 12px; color: var(--muted); line-height: 1.8; margin-bottom: 22px; }
+  .compare-note b { color: var(--text); }
+</style>
+</head>
+<body data-page-node-id="sizTAK1Dy7SCdJUoUdJum9">
+<div class="wrap" data-page-node-id="KnmlyBFbdkztIHtmpu5gyE">
+
+  <div class="demo-top" data-page-node-id="klpJUIzXLa2e5tOJKVZFZ4">
+    <div data-page-node-id="p8TqnZsbnQ9zOawa6wRonG">
+      <h1 data-page-node-id="Fg2GL78DnsPJ2jfEY8pEEq">编辑器顶部 · 「外壳条」讨论（非定稿，纯演示）</h1>
+      <div class="sub" data-page-node-id="AOXnCrqfZ9zh2As4jhZNKN">对比四种顶部布局 · 右侧切换深/浅主题（token 色板取自 index.css）</div>
+    </div>
+    <div class="seg" id="themeSeg" data-page-node-id="Xmh0FxwookfT0uqCMClBwP">
+      <button data-t="dark" class="on" data-page-node-id="rOJqPNAuZ273Klkuv162WD">深色</button>
+      <button data-t="light" data-page-node-id="wVqAEio2uFTilIZMnDjfcf">浅色</button>
+    </div>
+  </div>
+
+  <div class="note" data-page-node-id="8bKU0mLiEvLmv9cJNpCCPO">
+    背景：<b data-page-node-id="PpSL0SdRNL5naYjIJ83Wjb">定稿 v1 只覆盖三行工具栏 + 左右栏</b>，没规定浏览器页这层「外壳」。当前 <code data-page-node-id="9MswTazRfUGNrt9G5muCP5">Editor.tsx</code> 里残留一条旧 header（←返回 · 文档名 · 右上角历史/保存/），其中<b data-page-node-id="buxn3lhOAqXiGs5NvMDhlW">保存/导出与定稿工具栏重复</b>，其余（返回 / 文档名 / 历史）需要定个去处。下面四种摆法只画<b data-page-node-id="ZXfkBlC9M1QOE8l0Za1khn">顶部区域</b>（外壳 + 工具栏第一行），第二、三行同定稿未画出。
+  </div>
+
+  <!-- ═══════════ 方案 A ═══════════ -->
+  <div class="card" data-page-node-id="YUBMEuFGOi5G3dRnRQqjQ1">
+    <div class="card-head" data-page-node-id="2oQHw23k5t52cOrWhFTQAC">
+      <span class="tag reco" data-page-node-id="zEfjxpnDgKDyM3FEHVFa2a">方案 A · 推荐</span>
+      <span class="card-title" data-page-node-id="rdDPxFdKxrAZGKIpObsGhF">细外壳条（类 Docs / ProcessOn 文档顶栏）</span>
+      <span class="card-desc" data-page-node-id="CMSsnwBd0V3M0xxbDYjnFF">最外一层独立应用条 · 工具栏保持定稿三行不变</span>
+    </div>
+   div class="stage">
+      <div class="shell shell-a" data-page-node-id="4bDTmxl6cLaiCaUWuD3uXE">
+        <span class="back" data-page-node-id="oWUbh4O1tWW0bLUwT2axzG"><span class="arr" data-page-node-id="eCpuYDHelN3pR8aD895gQB">←</span> 返回</span>
+        <span class="sep" data-page-node-id="1fG2e3p6FZaS9w9H0oZwqa"></span>
+        <span class="doctitle" data-page-node-id="fvCQMRInlaTgfa1ycptzKy">在线协作流程图 · 支付链路</span>
+        <span class="ro-badge" style="display:none" data-page-node-id="4gwhNAQAXfKLCuXAihJS3d">只读</span>
+        <span class="spacer" data-page-node-id="KqlIVrL0XE6TDFbuRi7u3e"></span>
+        <span style="font-size:11px;color:var(--muted)" data-page-node-id="4D23HSyEwjHwZUgHJrnG3V">右上留空 —— 无按钮，保存/导出回归工具栏</span>
+      </div>
+      <div class="bar" data-page-node-id="dHFjjIjtCx1yjLd5HzeKZG">
+        <div class="row" data-page-node-id="wd9fCM35C0ZIUvGvtx7DfL">
+          <div class="grp" data-page-node-id="33fXt0x3rnUZUouRWSFos7"><span class="grip" data-page-node-id="xg8X5RyAzzf3GYjjARj9TH">⠿</span><span class="grp-name" data-page-node-id="AnEz8FsrrGqL8UU1a0k5GG">文件</span>
+            <span class="btn" data-page-node-id="tO70dDc1WUHtavSu9iu8pk"><span class="ic" data-page-node-id="ZkZX8hJ3goOVKWgEJskX3i">▦</span><span class="t" data-page-node-id="YQCrYBfjMywvOrjj74bsVj">模板</span><span style="font-size:8px" data-page-node-id="OjvPzG1h0feB4HLreBXsJk">▼</span></span>
+            <span class="btn" data-page-node-id="OOs6A1XvAkiWe7ppDscsfa"><span class="ic" data-page-node-id="PSZV7XCHv2eBlskt9cA0Bb">📄</span><span class="t" data-page-node-id="iszQKpydvTHyzu6zyCalbA">新建</span></span>
+            <span class="btn sv" data-page-node-id="l63NZyCquId2ar8Yyp3QfL"><span class="ic" data-page-node-id="vav7YTQdfLE7rmT2YjcWEG">💾</span><span class="t" data-page-node-id="d9287WQhm9Wb5d7S0490Im">保存</span></span>
+            <span class="btn" data-page-node-id="EGaR8GfiNQGiSAuy2hkuGh"><span class="ic" data-page-node-id="I0NDnnPTfV2QwceMKcbbCF">⇪</span><span class="t" data-page-node-id="mPrlce9X78y9zn7IXhXkBc">导入</span></span>
+            <span class="btn" data-page-node-id="LfBJdpQPc4zQFHUXwbYAZw"><span class="ic" data-page-node-id="JSXBS4CxIFI9WQFSP4dIcJ">⤴</span><span class="t" data-page-node-id="gjC2PzydoLVxf1TedCPT0P">导出</span></span>
+          </div>
+          <div class="grp" data-page-node-id="GhHmTwGrOE1Aa4i2GSTYEP"><span class="grip" data-page-node-id="FKcK4oHKwm3iT8pHZC6Zy6">⠿</span><span class="grp-name" data-page-node-id="Y6S3QXSXaMBDVj7YH84g1U">撤销重做</span>
+            <span class="btn" title="撤销" data-page-node-id="ZZ8ismZSrECbbfAgbYM6rE"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="ZHmPPdIDX3Hr7VKDPxIYHC"><polyline points="1 4 1 10 7 10" data-page-node-id="Y349ZKLI3g5mEJNkjLDFyy"/><path d="M3.51 15a9 9 0 1 0 .49-4.5" data-page-node-id="E3WasR2BdLR1xXr8k5mN4Z"/></svg></span>
+            <span class="btn" title="重做" data-page-node-id="dEsyWZhZgDLEdHyK2IZksy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="yoOTGUHSm8JgErxLu6pFe2"><polyline points="23 4 23 10 17 10" data-page-node-id="jeCRhLTK3a5BXVhCE2JcsV"/><path d="M20.49 15a9 9 0 1 1-.49-4.5" data-page-node-id="0FdwAH5BfWPr3pGvlcGEUt"/></svg></span>
+          </div>
+          <div class="grp" data-page-node-id="1kqjCfAMYLFxFoXgHH1jiv"><span class="grip" data-page-node-id="9lN0jpEX5dwMiYVejnyMFx">⠿</span><span class="grp-name" data-page-node-id="7oQfbJuBRwiGcWWnq8ur2x">工具</span>
+            <span class="btn sv" data-page-node-id="FvmP0VLXK6tHMMYENtZIGu"><span class="t" data-page-node-id="9BrN7ta5ibBMqkvLXosWnE">选择</span></span><span class="btn" data-page-node-id="Hw1EYNRiANXhc7cxCTFlEo"><span class="t" data-page-node-id="VGo0q1lYEJHOvogmyLrtKh">移动</span></span><span class="btn" data-page-node-id="KYWrfJwFQB1ckGTAPhCWAM"><span class="t" data-page-node-id="ospjgOy66rA2o9lJ655oEE">连线</span></span>
+          </div>
+          <div class="grp" data-page-node-id="2nCulD6n8maGY9bGTzoRnn"><span class="grip" data-page-node-id="93quioMefrC9mJzulEKGqX">⠿</span><span class="grp-name" data-page-node-id="JbJsqoQPqYuWVDGJqCRLwt">插入</span>
+            <span class="btn" data-page-node-id="0u4DBM5oj5OQXZhBKV96pQ"><span class="t" data-page-node-id="jsFSBxKRHxcyztQdlyIFjj">节点</span></span><span class="btn" data-page-node-id="FpetZyTwPtrEUxBDlJbT5y"><span class="t" data-page-node-id="RPNldxWqXp1BGgpxt29iFa">连线</span></span>
+          </div>
+        </div>
+        <div class="row" style="color:var(--muted);font-size:10.5px" data-page-node-id="kQnHVrl2lnJrxXrXvf8Bnm">… 第 2 行（排列/格式/视图/主题）· 第 3 行（校验固定行）同定稿，未画出</div>
+      </div>
+    </div>
+    <div class="caption" data-page-node-id="3OEi206F98dGXZOwdqhbqQ">
+      <b data-page-node-id="r581Ml30ZEnBjt2r6cLlBL">结构</b>：最顶部一条高约 36–40px 的浅分隔应用条 —— 左「← 返回 + 竖线 + 文档名」，右留白；定稿三行工具栏原封不动紧随其下。<br data-page-node-id="bratPcQt3jNDFFSjcheb8X">
+      <span class="ok" data-page-node-id="EVSHCdLguMSoSfXv9JyBrY">✓</span> 保存/导出只保留工具栏一份，消除重复　<span class="ok" data-page-node-id="OYUEjNcWBAp2DpjM4m8ttL">✓</span> 返回/文档名获得常驻、稳定的产品级位置（浏览器前进后退与多标签都不丢上下文）　<span class="ok" data-page-node-id="IxNUuCQZGVXrg0vsWrAWPc">✓</span> 视觉上与工具栏分层：外壳是「页面层」、工具栏是「画布编辑层」<br data-page-node-id="krQAxnDy1i30WRTB3sCAwh">
+      <span class="bad" data-page-node-id="Af5Qo4Kn7lSeANUfNrNJ1n">✗</span> 代价：页面顶部总高度多一条 ≈36px 的常驻行
+    </div>
+  </div><!-- ═══════════ 方案 B ═══════════ -->
+  <div class="card" data-page-node-id="P061FTEm9lxrrfh0ZIodWJ">
+    <div class="card-head" data-page-node-id="DUqYdrTbON9eBVWZ2pyaP6">
+      <span class="tag plain" data-page-node-id="AlEEg43ONMLE7hOf7WVFi4">方案 B</span>
+      <span class="card-title" data-page-node-id="cJWpMlid0Hu7BFeqS0mpSs">无外壳行 · 「返回」并入工具栏文件组最前</span>
+      <span class="card-desc" data-page-node-id="f72ObCyoXNld1ayvNZcOBs">最省垂直空间 · 文档名无处安放 ⚠</span>
+    </div>
+    <div class="stage" data-page-node-id="aiw3HfeCiy3Q7xfxMsVvdz">
+      <div class="shell flush" style="border:none;background:transparent;padding:0" data-page-node-id="rVvWlbJR71DbM6cglkJhHj"></div>
+      <div class="bar" data-page-node-id="uHjGm3YZ5qcMTUwztCcbaF">
+        <div class="row" data-page-node-id="MbuxZY6h4JWWrAzssKizxF">
+          <div class="grp" data-page-node-id="2DIeEj5Om2L8zECIEMI6Sq"><span class="grip" data-page-node-id="qi4Uib8VADEjuT9qggJPQL">⠿</span><span class="grp-name" data-page-node-id="ayRHRQ2UR0p5ADFbG4UtgQ">文件</span>
+            <span class="btn hl" data-page-node-id="PIxKPfcGRmYvBarJY9wwNr"><span class="arr" style="color:var(--accent)" data-page-node-id="lEKzvAMfsMylJc4cGVtUCz">←</span><span class="t" data-page-node-id="lc3Ce7DJuaCdDAwVQDVIT4">返回</span></span>
+            <span class="btn" data-page-node-id="1hamD7S6xu4kl04WZWwSFk"><span class="ic" data-page-node-id="oqGLjxFWVtjMFEeeAIR3fb">▦</span><span class="t" data-page-node-id="FKE9ZYUFOwHpyXCMvnI72z">模板</span><span style="font-size:8px" data-page-node-id="z50yGbakLZNlLHU7iA5kJN">▼</span></span>
+            <span class="btn" data-page-node-id="Sqminplpi0wMtDBg8kVJB4"><span class="ic" data-page-node-id="FSy8TIcGAYVFQEGuAw1586">📄</span><span class="t" data-page-node-id="IGR1DZqE08E9Y2KcOna0To">新建</span></span>
+            <span class="btn sv" data-page-node-id="rTAYCaMe7fsvatAVQM9oFe"><span class="ic" data-page-node-id="YgE3OCkXXezbuu7dM69Tqo">💾</span><span class="t" data-page-node-id="0G4oDyhcPstvgH0Pzm9sAG">保存</span></span>
+            <span class="btn" data-page-node-id="G9S5uwlgUrxnpZKKdwH7Lh"><span class="ic" data-page-node-id="OE2yUhdbACehMBWYBNeOH7">⇪</span><span class="t" data-page-node-id="KvBwIgAqlJeXslgfW0AnW5">导入</span></span>
+            <span class="btn" data-page-node-id="1OiuPccgMGUEDvHlEMj9tu"><span class="ic" data-page-node-id="DPPCVMfvZCr3iAyDBUJV7E">⤴</span><span class="t" data-page-node-id="iGkeB3vlkouDuti8E9MRmw">导出</span></span>
+          </div>
+          <div class="grp" data-page-node-id="Hr0jBxL1Z0ajtlxje6yhsm"><span class="grip" data-page-node-id="Usif1aV97GhQZhAh4gHlOB">⠿</span><span class="grp-name" data-page-node-id="L9FJslCJ7FSARsW6mILG73">撤销重做</span>
+            <span class="btn" data-page-node-id="QqBMjMLwAYNBiV9aAb0eVB"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="BHIuUCBNRPCRnguKpYPLhw"><polyline points="1 4 1 10 7 10" data-page-node-id="hSX9HSFBIh94QXPqzlvBRt"/><path d="M3.51 15a9 9 0 1 0 .49-4.5" data-page-node-id="pORnBrBqRBSjbBSBPxsk60"/></svg></span>
+            <span class="btn" data-page-node-id="gFQhYtpPvbF6gu6u4OENrZ"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="4KhpEuS3teDYa4CVDYy6Y5"><polyline points="23 4 23 10 17 10" data-page-node-id="my4VeJDtqzAI6uRP2RGBQA"/><path d="M20.49 15a9 9 0 1 1-.49-4.5" data-page-node-id="aCokxvuHuwoXCVju2dlLyv"/></svg></span>
+          </div>
+        </div>
+        <div class="row" style="color:var(--muted);font-size:10.5px" data-page-node-id="pEpAUpBItwaIcAIcJxEYv1">… 第 1 行余下组 + 第 2/3 行同定稿，未画出</div>
+      </div>
+    </div>
+    <div class="caption" data-page-node-id="uH3oTBRjkcB8PMZhfwJtUB">
+      <b data-page-node-id="aFTQhT3z99D82tPse6GD0X">结构</b>：不设任何页面外壳行，编辑器直接顶到浏览器最上沿；「← 返回」作为文件组第一个按钮（虚线高亮处），点击即回文档列表。<br data-page-node-id="QeGGaLtTdZfCICC0SXQ1BV">
+      <span class="ok" data-page-node-id="T9x9iHa1DxPxxhQLzDwGuG">✓</span> 三行工具栏就是页面全部顶部，零额外高度　<span class="ok" data-page-node-id="ugdONCWVsWz3x1w3cZKvYz">✓</span> 把返回当「文档级操作」语义上与文件组一致<br data-page-node-id="sDHblpKvMmwf3MbMamMqBf">
+      <span class="bad" data-page-node-id="oHbUtd1wBY4o63Z4Ar5kXz">✗</span> <b data-page-node-id="IYjXY01HWrJ59RCG2HAesl">文档名没有常驻位置</b>（除非放别处，如第三行校验行右端 / 画布角落 / 浏览器标题）　<span class="bad" data-page-node-id="GS39TGUyweV9COZxQSEi5q">✗</span> 文件组定稿顺序被插入一个非定稿按钮，第一行变长
+    </div>
+  </div>
+
+  <!-- ═══════════ 方案 C ═══════════ -->
+  <div class="card" data-page-node-id="exxjBAMTd952XFFMSkAdlq">
+    <div class="card-head" data-page-node-id="UBmruAO60SH72nZTVmxo7J">
+      <span class="tag plain" data-page-node-id="e2WMURRLK6A8UQBpdEmyn0">方案 C</span>
+      <span class="card-title" data-page-node-id="j0tfRJ0HlHYW2f6OVCOiSA">保留外壳行 · 仅删重复（现状精简）</span>
+      <span class="card-desc" data-page-node-id="v6Xxd801DtCwPYAINqmGAF">改动最小 · 外壳行本身仍非定稿设计</span>
+    </div>
+    <div class="stage" data-page-node-id="8GSZGcXVCV6G1qEJp7K4AG">
+      <div class="shell" data-page-node-id="xQ2GlmitjNZ147Er9DRZY7">
+        <span class="back" data-page-node-id="hYDZ2jzuh5VMPrn6piXAuU"><span class="arr" data-page-node-id="Vt5c7tu5dmWXsnwFcZVZdY">←</span> 返回</span>
+        <span class="sep" data-page-node-id="WjPPzsLtPfWofz7xvRFbqu"></span>
+        <span class="doctitle" data-page-node-id="1iIYSFtezmlS0VN0G3EsQ4">在线协作流程图 · 支付链路</span>
+        <span class="spacer" data-page-node-id="4C2zRHo3tVNE23TKCdWKNg"></span>
+        <span class="btn gone" data-page-node-id="DQ0my4k5agXE5ZDGwPuF4a"><span class="ic" data-page-node-id="vn5TKm0mfRCuOzJuixuDdk">🕘</span><span class="t" data-page-node-id="vNPYFEi3H4SJQJccTcg5oG">历史</span></span>
+        <span class="btn gone" data-page-node-id="EoJl9yeOa76cH0NTFWaPZw"><span class="ic" data-page-node-id="hMtBi4Gk9qIAQRlTedx1ck">💾</span><span class="t" data-page-node-id="UDh9We2WBBySUr64JZ8I76">保存</span></span>
+        <span class="btn gone" data-page-node-id="uQXaqawnXL5GkMDpoUy1Gs"><span class="ic" data-page-node-id="77GYSbe5OvJbiRs1B2NR1F">⤴</span><span class="t" data-page-node-id="FCcS8EpnkWoFlFyU7wTDuj">导出</span></span>
+      </div>
+      <div class="bar" data-page-node-id="P8HqA42sImkymRUvhOcGnT">
+        <div class="row" data-page-node-id="3QAGVI6SR1OJ2VgOLIQjw4">
+          <div class="grp" data-page-node-id="QIw5hg6WHmmG8FCrxIrT9M"><span class="grip" data-page-node-id="aqMoZAmyLcUI8dopO5sIoN">⠿</span><span class="grp-name" data-page-node-id="z5V6Xon4XzQeMR2ueUBHuA">文件</span>
+            <span class="btn" data-page-node-id="lqPayCsNSL5iwV2QV565r8"><span class="ic" data-page-node-id="dk8d0BopiclCMlYV6BfpGf">▦</span><span class="t" data-page-node-id="bqpcmA5lgG7lAPm9z7NeNA">模板</span><span style="font-size:8px" data-page-node-id="wLUGqosiMr8mTVJ2MFTuQc">▼</span></span>
+            <span class="btn" data-page-node-id="Y3QpHjQ216VcwYK27l7JSw"><span class="ic" data-page-node-id="CVnfR4myp0XGOlmszI5zhO">📄</span><span class="t" data-page-node-id="skgOjGLhIFzaNpLo4y5Hj0">新建</span></span>
+            <span class="btn sv" data-page-node-id="WQZ5tdzKYA6ZLd0ncc0lA5"><span class="ic" data-page-node-id="F73F5rLjrkFHFRPQdPE8kA">💾</span><span class="t" data-page-node-id="ck7HrTRSCsGNCkfaJGlHji">保存</span></span>
+            <span class="btn" data-page-node-id="dwtmf5aMea2yzPdlDXYPDM"><span class="ic" data-page-node-id="8H0Vk7DBPlZhKUvATLUMm1">⇪</span><span class="t" data-page-node-id="8YsIlDIjACDvoAIgrGDPCu">导入</span></span>
+            <span class="btn" data-page-node-id="R9vfTpvukWDWBgkFXTOwzo"><span class="ic" data-page-node-id="fvcmvDRRzuuAJpfRIqmcCZ">⤴</span><span class="t" data-page-node-id="oBLoMfln70FdWDRDaDepLl">导出</span></span>
+          </div>
+        </div>
+        <div class="row" style="color:var(--muted);font-size:10.5px" data-page-node-id="HqBXYlurWbAUdPXD5ncsoE">… 其余组与第 2/3 行同定稿，未画出</div>
+      </div>
+    </div>
+    <div class="caption" data-page-node-id="cjLn2tqGOSzNrxER5JQyOq">
+      <b data-page-node-id="yZfFzAPYUtJ169V5WF383S">结构</b>：右上角历史/保存/导出打删除线表示移除；保留「← 返回 + 文档名」这条外壳行（等同方案 A 的外壳，只是历史也删掉）。<br data-page-node-id="o5bPKlRVtuWkgbR0mJtRPZ">
+      <span class="ok" data-page-node-id="CoCMRKWxRN3lrr6CRnLDsF">✓</span> 改动最小、最接近现状　<span class="ok" data-page-node-id="MGtWXHkgQvdj7eLxujCAjC">✓</span> 与方案 A 视觉几乎一致（A 就是 C 的上半部分）<br data-page-node-id="0bzCy1w2QuFKizFLnDlJQK">
+      <span class="bad" data-page-node-id="58E17Keh9GMZb9dpNBYIlz">✗</span> 若「历史」仍需入口（M6.2 已实现），要么放回右上角、要么并入工具栏 —— 需与方案 D 一并决策
+    </div>
+  </div>
+
+  <!-- ═══════════ 方案 D ═══════════ -->
+  <div class="card" data-page-node-id="Od52mKbXxYC8kk1qlhENYh">
+    <div class="card-head" data-page-node-id="XzILfrYgAXwUd7Rb0tr7IJ">
+      <span class="tag plain" data-page-node-id="FPlb7gKgGASxuvltXgKQ46">方案 D</span>
+      <span class="card-title" data-page-node-id="5ASpNpyUf5BcpPPYpo41sl">历史并入工具栏文件组</span>
+      <span class="card-desc" data-page-node-id="vDXwslKlHm31tB5W1CJCc2">定稿文件组扩一个按钮 · 与外壳决策独立</span>
+    </div>
+    <div class="stage" data-page-node-id="kplzcjP1nM0nuWVXjGCkfD">
+      <div class="shell flush" style="border:none;background:transparent;padding:0" data-page-node-id="ti7gcJ6GgZZpnujS3gONJz"></div>
+      <div class="bar" data-page-node-id="3dkQec4Zs7VBxyPSZIbJmU">
+        <div class="row" data-page-node-id="Wr1PH608WFs3boIGFSJhlg">
+          <div class="grp" data-page-node-id="5KyNE6845TAFuwo0Xk8K5j"><span class="grip" data-page-node-id="7J0nDPSsdv7xAglbCglsRv">⠿</span><span class="grp-name" data-page-node-id="c9in2SQ388dhRJUz84sJna">文件</span>
+            <span class="btn" data-page-node-id="eNBxTP8LYmhiIqwHUDFUlQ"><span class="ic" data-page-node-id="EVX1WqDD57C1VDdijreQtD">▦</span><span class="t" data-page-node-id="b79pWjhVDuzHQfS98zJNHn">模板</span><span style="font-size:8px" data-page-node-id="C6kCSBmXA0b4aGjvm3Ik4R">▼</span></span>
+            <span class="btn" data-page-node-id="7GwZhL599UCApCah2dN5Dh"><span class="ic" data-page-node-id="zpGYPhfzN9hQQc8rrrEcjH">📄</span><span class="t" data-page-node-id="bIDA6IJQpVB3NmFSQDmsP8">新建</span></span>
+            <span class="btn sv" data-page-node-id="tNggxxFrFAiZ54WlPtCQTY"><span class="ic" data-page-node-id="Qjm38kquOUNy3ORVicizDT">💾</span><span class="t" data-page-node-id="FFyXyHfx92U7HfxDYr2GOj">保存</span></span>
+            <span class="btn" data-page-node-id="TDAQrqBIDlwFSQbPIppKZe"><span class="ic" data-page-node-id="3jDfEkIdhMvBxflCykhUdK">⇪</span><span class="t" data-page-node-id="igXQMFK8GYUBfmhMn5AzB0">导入</span></span>
+            <span class="btn" data-page-node-id="GF2MbVbOjRTuDCKiRkTEZx"><span class="ic" data-page-node-id="rmYIa1ch5Z9rz9fmbpNW5H">⤴</span><span class="t" data-page-node-id="1T71hSDHuj6aqGKQOG7kaD">导出</span></span>
+            <span class="btn hl" data-page-node-id="z1tCUs9dyckijb7PyQd57O"><span class="ic" data-page-node-id="rmmbWI86BpvhQQ4jVPHSYq">🕘</span><span class="t" data-page-node-id="aPMZxTB9FyLhWZriLAXLCc">历史</span></span>
+          </div>
+        </div>
+        <div class="row" style="color:var(--muted);font-size:10.5px" data-page-node-id="zDqYWG302KqOMRn9jVx3Rg">… 其余组与第 2/3 行同定稿，未画出</div>
+      </div>
+    </div>
+    <div class="caption" data-page-node-id="PRAEkZiWgQ3qFE19hkB424">
+      <b data-page-node-id="jEyD42gpe7O1Cjkjt5t7TY">结构</b>：若采用方案 B（返回进文件组），文件组顺序即为「←返回 / 模板 / 新建 / 保存 / 导入 / 导出 / 历史」——虚线高亮「历史」为新增候选位。<br data-page-node-id="hWieTbY7liErwJgFEs2uA4">
+      版本历史本质是<b data-page-node-id="v3wQb7H7MutlufP6oUEdVT">文档级操作</b>（回滚/对比/审计），与保存、导出同类，放文件组语义顺；代价仅是定稿第一行清单扩一个按钮（需你点头扩定稿）。<br data-page-node-id="2jKqGLQrm5LCIEeGePiigA">
+      另一候选：第二行单开「历史」组，随其他组可拖拽 —— 看你觉得它在哪层更顺手。
+    </div>
+  </div>
+
+  <!-- ═══════════ 汇总 ═══════════ -->
+  <div class="compare-note" data-page-node-id="3BNgOA9WD2c8MSh85e8vrq">
+    <b data-page-node-id="mf3NEhNbox0YbB52EanYe0">一句话对比</b>：A＝最外一条薄应用条（返回+文档名常驻）+ 工具栏零改动（推荐，顶栏总高 +≈36px）；B＝零外壳、返回塞进文件组，最省高但文档名失位；C＝现状只删重复按钮，过渡态；D＝与前三者正交的「历史」放法，需单独立项决定。三行工具栏的保存/导出在所有方案里都只保留工具栏那一份。
+  </div>
+
+</div>
+
+<script>
+  // 主题切换
+  const seg = document.getElementById('themeSeg');
+  seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.documentElement.setAttribute('data-theme', b.dataset.t);
+    seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  });
+</script>
+</body>
+</html>

@@ -5,6 +5,8 @@ import { connectToEdge } from './bridge/from-view';
 import CanvasStage from './render/canvas/CanvasStage';
 import type { NodeMove } from './render/canvas/CanvasStage';
 import { MenuBar } from './components/MenuBar';
+import type { ToolMode } from './components/MenuBar';
+import { getThemeMode, type ThemeMode } from './utils/theme';
 import { ExportModal } from './components/ExportModal';
 import { HintBar } from './components/HintBar';
 import { Ruler } from './components/Ruler';
@@ -55,6 +57,10 @@ interface Props {
   onSave?: () => void;
   saving?: boolean;
   saveMsg?: string | null;
+  /** 返回文档列表（外壳条移除后，由工具栏文件组「返回」承担） */
+  onBack?: () => void;
+  /** 打开版本历史（M6.2） */
+  onHistory?: () => void;
 }
 
 /* ── graph ↔ Page 转换（兼容 pages 格式与 {nodes,edges} 格式） ── */
@@ -179,7 +185,7 @@ function rebuildGraph(orig: any, pages: Page[]): any {
   return { nodes: pages[0]?.nodes ?? [], edges: pages[0]?.edges ?? [] };
 }
 
-export default function FlowchartEditor({ graph, onChange, readOnly = false, docTitle, lockInfo, onSave, saving, saveMsg }: Props) {
+export default function FlowchartEditor({ graph, onChange, readOnly = false, docTitle, lockInfo, onSave, saving, saveMsg, onBack, onHistory }: Props) {
   const [viewModel, setViewModel] = useState<{ nodes: any[]; edges: any[] }>({ nodes: [], edges: [] });
   const [lanes, setLanes] = useState<Lane[]>([]);
   const [phases, setPhases] = useState<Phase[]>([]);
@@ -214,6 +220,10 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   /** 网格状态 */
   const [gridVisible, setGridVisible] = useState(true);
   const [gridSize, setGridSize] = useState(20);
+  /** 工具模式（选择/移动/连线） */
+  const [toolMode, setToolMode] = useState<ToolMode>('select');
+  /** 当前主题模式 */
+  const [themeMode, setThemeMode] = useState<ThemeMode>(getThemeMode);
 
   /* ── 命令历史（undo/redo 中枢） ─────────────────────── */
   const historyRef = useRef<CommandHistory | null>(null);
@@ -916,6 +926,51 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     );
   }, [selectedIds]);
 
+  /** 缩放 / 适应 / 网格 */
+  const handleZoomIn = useCallback(() => {
+    setZoom(z => Math.min(z * 1.2, 5));
+  }, []);
+  const handleZoomOut = useCallback(() => {
+    setZoom(z => Math.max(z / 1.2, 0.1));
+  }, []);
+  const handleFit = useCallback(() => {
+    setZoom(1);
+    setOriginX(0);
+    setOriginY(0);
+  }, []);
+
+  /** 清除格式、组合、拆分（占位，待实现） */
+  const handleClearFormat = useCallback(() => {
+    // 清除选中节点样式
+    if (!historyRef.current || selectedIds.length === 0) return;
+    selectedIds.forEach(id => {
+      historyRef.current!.execute(new UpdateNodeStyleCommand(id, {
+        fillColor: '#ffffff', strokeColor: '#000000', strokeWidth: 2,
+        fontSize: 14, fontWeight: 'normal',
+      }), '清除格式');
+    });
+  }, [selectedIds]);
+  const handleCombine = useCallback(() => {
+    // 组合：占位，待实现
+    console.log('组合（待实现）');
+  }, []);
+  const handleUngroup = useCallback(() => {
+    // 取消组合：占位，待实现
+    console.log('拆分（待实现）');
+  }, []);
+
+  /** 系统校验 / AI校验（占位，待实现） */
+  const handleSystemCheck = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    const page = history.currentPage;
+    auditRender(page, canvasSize);
+    console.log('系统校验（待完善）');
+  }, [canvasSize]);
+  const handleAiCheck = useCallback(() => {
+    setShowAi(true);
+  }, []);
+
   /** 批量删除选中节点（连边一并删除，进历史；快捷键 Delete 触发） */
   const handleDeleteSelected = useCallback(() => {
     const history = historyRef.current;
@@ -1190,40 +1245,37 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--lsd-bg)' }}>
       <MenuBar
-        docTitle={docTitle}
+        onBack={onBack}
         onSave={onSave ?? (() => {})}
         onSaving={saving ?? false}
         saveMsg={saveMsg}
         onExport={handleExportLsd}
-        onExportMermaid={handleExportMermaid}
-        onExportPlantUml={handleExportPlantUml}
-        onExportHtml={handleExportHtml}
-        onExportWord={handleExportWord}
-        onExportPpt={handleExportPpt}
-        onExportVisio={handleExportVisio}
-        onExportPng={() => setExportType('png')}
-        onExportGif={() => setExportType('gif')}
-        onOpenImport={() => setShowImport(true)}
-        onOpenAi={() => setShowAi(true)}
+        onImport={() => setShowImport(true)}
+        onNew={() => {}}
+        onHistory={onHistory}
+        onHistoryDisabled={readOnly}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onBack={() => {}}
-        zr={zr}
-        nodes={viewModel.nodes}
-        edges={viewModel.edges}
-        onVisualAudit={handleVisualAudit}
-        legendVisible={showLegend}
-        onToggleLegend={() => setShowLegend(v => !v)}
-        onAutoLayout={handleAutoLayout}
-        layouting={layouting}
+        activeTool={toolMode}
+        onToolChange={setToolMode}
         selectionCount={selectedIds.length}
         onAlign={handleAlign}
         onDistribute={handleDistribute}
         onFormatBrush={handleToolbarFormatBrush}
-        codeModeActive={showCode}
-        onToggleCodeMode={() => setShow(v => !v)}
-        codePanelLayout={codePanelLayout}
-        onToggleCodePanelLayout={() => setCodePanelLayout(v => v === 'below' ? 'split' : 'below')}
+        onClearFormat={handleClearFormat}
+        onCombine={handleCombine}
+        onUngroup={handleUngroup}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
+        onFit={handleFit}
+        gridVisible={gridVisible}
+        onToggleGrid={() => setGridVisible(v => !v)}
+        onSystemCheck={handleSystemCheck}
+        onAiCheck={handleAiCheck}
+        onVisualCheck={handleVisualAudit}
+        themeMode={themeMode}
+        onThemeChange={setThemeMode}
+        docTitle={docTitle}
       />
       {/* 主体区域：below 模式为 column（画布行在上、代码面板在下）；split 模式为 row（画布行在左、代码面板在右） */}
       <div ref={contentRef} style={{
@@ -1396,15 +1448,17 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           onClose={() => setShowImport(false)}
           onImport={handleImportGraph}
         />
-        {/* AI 助手弹窗（M9） */}
-        <AiModal
-          onClose={() => setShowAi(false)}
-          graphData={buildLsdDoc() ?? ({} as LsdDocument)}
-          onApplyGraph={(newData) => {
-            onChange?.(newData);
-            setShowAi(false);
-          }}
-        />
+        {/* AI 助手弹窗（M9）— 必须受 showAi 控制，否则无条件渲染导致永远弹出且关不掉 */}
+        {showAi && (
+          <AiModal
+            onClose={() => setShowAi(false)}
+            graphData={buildLsdDoc() ?? ({} as LsdDocument)}
+            onApplyGraph={(newData) => {
+              onChange?.(newData);
+              setShowAi(false);
+            }}
+          />
+        )}
         </div>
 
         {/* 右侧栏：属性面板（220px 默认宽度，可拖拽调整） */}

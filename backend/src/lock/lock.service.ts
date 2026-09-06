@@ -59,6 +59,25 @@ export class LockService {
     if (raw) {
       const info = JSON.parse(raw);
       const ttlRemaining = await this.redis.ttl(key);
+
+      // 幂等放行：现存锁属于请求者本人（刷新/重进/双标签/页面内重复检查）→ 视为已持有并续期。
+      // 否则同一用户会被自己上次未释放的残锁锁在门外（403 → 前端只读），直至 TTL 自然过期。
+      if (info.userId === userId) {
+        await this.redis.set(key, JSON.stringify({ userId, username, acquiredAt: now }), 'EX', ttl);
+        const extendedTtl = await this.redis.ttl(key);
+        return {
+          success: true,
+          lock: {
+            documentId,
+            userId,
+            username,
+            lockedAt: new Date(now * 1000),
+            expiresAt: new Date((now + extendedTtl) * 1000),
+            ttl: extendedTtl,
+          },
+        };
+      }
+
       return {
         success: false,
         conflict: {

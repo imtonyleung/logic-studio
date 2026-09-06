@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, ForbiddenException, Logger } from '@nest
 import { Client } from 'pg';
 import { ConfigService } from '@nestjs/config';
 
-export type Role = 'admin' | 'editor' | 'viewer';
+export type Role = 'admin' | 'editor' | 'viewer' | 'superadmin';
 export type TeamMemberRole = 'owner' | 'admin' | 'editor' | 'viewer';
 
 export interface User {

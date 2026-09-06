@@ -121,7 +121,11 @@ services:
     depends_on:
       - backend
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/"]
+      # 用 127.0.0.1 而非 localhost：nginx 容器内 localhost 解析为 IPv6(::1)，
+      # nginx 只监听 IPv4，会导致健康检查永远失败（unhealthy）
+      # -Y off：本机 Docker 会向运行容器注入 clash 代理 env（~/.docker/config.json proxies），
+      # busybox wget 忽略 no_proxy 仍走代理 → 访问 127.0.0.1 变 502；显式关闭代理直连
+      test: ["CMD", "wget", "-Y", "off", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/"]
       interval: 15s
       timeout: 5s
       retries: 5
