@@ -9,6 +9,15 @@ import type { ToolMode } from './components/MenuBar';
 import { getThemeMode, type ThemeMode } from './utils/theme';
 import { ExportModal } from './components/ExportModal';
 import { ExportPanel, type ExportFormat } from './components/ExportPanel';
+import { CropOverlay } from './components/CropOverlay';
+import {
+  computeSceneBounds,
+  renderRegionToCanvas,
+  downloadPng,
+  initialCropBox,
+  logicalFromScreen,
+  type SceneBounds,
+} from './render/canvas/scene-export';
 import { HintBar } from './components/HintBar';
 import { Ruler } from './components/Ruler';
 import { ReferenceLines } from './components/ReferenceLines';
@@ -213,6 +222,10 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [layouting, setLayouting] = useState(false);
   /** 导出弹窗状态 */
   const [exportType, setExportType] = useState<'png' | 'svg' | 'gif' | null>(null);
+  /** PNG 裁剪导出任务（框选模式；非空时画布出现 CropOverlay） */
+  const [cropJob, setCropJob] = useState<null | { id: number; outW: number; outH: number; bounds: SceneBounds }>(null);
+  /** PNG 离屏渲染忙碌（转圈提示 + 防连点） */
+  const [pngBusy, setPngBusy] = useState(false);
   /** 导出格式面板（工具栏「导出」统一入口） */
   const [exportPanelOpen, setExportPanelOpen] = useState(false);
   /** 画布变换状态（来自 CanvasStage 回调） */
@@ -436,6 +449,9 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       .sort((a, b) => (rank.get(a.id) ?? 100000) - (rank.get(b.id) ?? 100000));
     return { renderNodes };
   }, [viewModel.nodes, layers]);
+
+  /** 当前页内容外接矩形（导出推荐分辨率 / 裁剪初始框基准；16px 留白防箭头贴边被裁） */
+  const contentBounds = React.useMemo(() => computeSceneBounds(renderNodes, 16), [renderNodes]);
 
   // 命令处理：所有编辑操作进入 CommandHistory，支持 undo/redo
   const handleCommand = useCallback((cmd: any) => {
@@ -920,8 +936,95 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     }
   };
 
+  // ── PNG 裁剪/整幅导出（离屏精确渲染，走 scene-export） ─────────────────
+  /** 离屏渲染 region → W×H 并触发下载 */
+  const runPngRender = (region: SceneBounds, w: number, h: number, suffix: string) => {
+    const nodes = renderNodes;
+    const edges = viewModel.edges as ViewEdge[];
+    const fileBase = (docTitle || 'diagram').replace(/\s+/g, '_');
+    setPngBusy(true);
+    // 让 busy 提示先完成一次绘制，再执行同步离屏渲染（大图可能耗时数百 ms）
+    setTimeout(() => {
+      try {
+        const canvas = renderRegionToCanvas(nodes, edges, region, w, h);
+        downloadPng(canvas, `${fileBase}_${suffix}_${w}x${h}.png`);
+      } catch (err) {
+        console.error('PNG 导出失败:', err);
+      } finally {
+        setPngBusy(false);
+      }
+    }, 30);
+  };
+
+  /** PNG 弹窗出口：full = 整幅等比导出；crop = 进入画布裁剪框选 */
+  const handlePngPick = (kind: 'crop' | 'full', w: number, h: number) => {
+    setExportType(null);
+    if (!contentBounds || w <= 0 || h <= 0) return;
+    if (kind === 'full') {
+      runPngRender(contentBounds, w, h, '全图');
+      return;
+    }
+    setCropJob({ id: Date.now(), outW: w, outH: h, bounds: contentBounds });
+  };
+
+  /** 裁剪确认：屏幕框 → 逻辑区域 → 精确输出 W×H */
+  const handleCropConfirm = (screenBox: SceneBounds) => {
+    if (!cropJob) return;
+    // 叠加层与画布共用同一套 screen = (logical + origin)·zoom 映射
+    const tl = logicalFromScreen(screenBox.x, screenBox.y, zoom, originX, originY);
+    const br = logicalFromScreen(screenBox.x + screenBox.w, screenBox.y + screenBox.h, zoom, originX, originY);
+    const region: SceneBounds = {
+      x: tl.x,
+      y: tl.y,
+      w: Math.max(1, br.x - tl.x),
+      h: Math.max(1, br.y - tl.y),
+    };
+    const { outW, outH } = cropJob;
+    setCropJob(null);
+    runPngRender(region, outW, outH, '选区');
+  };
+
+  const handleCropCancel = () => setCropJob(null);
+
+  /** 导入图（.lsd/.json/.vsdx/Mermaid/PlantUML → {nodes,edges} React Flow 风格）→ 真正替换文档内容 */
   const handleImportGraph = useCallback(async (graph: any, title: string) => {
-    const nextGraph = { ...graphRef.current, meta: { ...graphRef.current.meta, name: title } };
+    const orig = graphRef.current ?? {};
+    // React Flow 风格节点 → 内部 Page 节点（x/y/宽高/标签/样式）
+    const IMP_TYPES = new Set(['rect','roundRect','diamond','hexagon','circle','cylinder','page','cloud','database','image','process','decision','terminator','data','actor','entity','useCase','subprocess','predefinedProcess']);
+    const nodes: Page['nodes'] = (graph?.nodes || []).map((n: any, i: number) => ({
+      id: String(n.id ?? `imported_${i}`),
+      type: n.type && IMP_TYPES.has(n.type) ? n.type : 'rect',
+      x: Number(n.position?.x ?? n.x ?? 0),
+      y: Number(n.position?.y ?? n.y ?? 0),
+      width: Number(n.width ?? 120),
+      height: Number(n.height ?? 60),
+      label: n.data?.label ?? n.label ?? '',
+      style: n.data?.style ?? {},
+      data: n.data?.sourceData ?? n.data ?? {},
+      zIndex: n.zIndex ?? 0,
+    }));
+    // React Flow 风格边 {source,target} → 内部边 {from,to}
+    const edges: Page['edges'] = (graph?.edges || []).map((e: any, i: number) => ({
+      id: e.id ?? `imported_edge_${Date.now().toString(36)}_${i}`,
+      from: e.source,
+      to: e.target,
+      label: e.label ?? '',
+      style: e.data?.style ?? {},
+      order: e.zIndex ?? 0,
+    }));
+    // 整体替换为单页导入文档（保留原 meta，仅更新名称）；多页/单页格式跟随原文档
+    const page: Page = {
+      id: (orig.pages?.[0]?.id as string) || 'page_1',
+      name: title,
+      nodes,
+      edges,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      background: '#fafafa',
+      grid: { visible: false, size: 20 },
+    };
+    const nextGraph = Array.isArray(orig.pages)
+      ? { ...orig, pages: [page], meta: { ...orig.meta, name: title } }
+      : { ...orig, nodes, edges, meta: { ...orig.meta, name: title } };
     onChangeRef.current?.(nextGraph);
   }, []);
 
@@ -1417,7 +1520,54 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           lanes={lanes}
           phases={phases}
           showLegend={showLegend}
+          background="transparent"
+          zIndex={2}
         />
+        {/* PNG 裁剪框（导出范围选择；覆盖画布之上，修图软件式交互） */}
+        {cropJob && canvasSize.width > 0 && canvasSize.height > 0 && (
+          <CropOverlay
+            key={cropJob.id}
+            initial={initialCropBox(
+              cropJob.bounds,
+              cropJob.outW / cropJob.outH,
+              canvasSize.width,
+              canvasSize.height,
+            )}
+            outW={cropJob.outW}
+            outH={cropJob.outH}
+            viewW={canvasSize.width}
+            viewH={canvasSize.height}
+            onConfirm={handleCropConfirm}
+            onCancel={handleCropCancel}
+          />
+        )}
+        {/* PNG 离屏导出忙碌提示 */}
+        {pngBusy && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 11,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              style={{
+                background: 'rgba(15,23,42,0.85)',
+                color: '#fff',
+                borderRadius: 10,
+                padding: '10px 20px',
+                fontSize: 13,
+                fontFamily: 'var(--lsd-font-sans, sans-serif)',
+              }}
+            >
+              正在导出 PNG…
+            </div>
+          </div>
+        )}
         {/* 页面面包屑（2.4.1：父页面 › 子流程 可点击返回） */}
         {pageStack.length > 0 && (
           <div style={{
@@ -1586,6 +1736,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         type={exportType ?? 'png'}
         zr={zr}
         docTitle={docTitle}
+        bounds={contentBounds}
+        onPngPick={handlePngPick}
         onClose={() => setExportType(null)}
       />
     </div>

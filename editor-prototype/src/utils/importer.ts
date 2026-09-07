@@ -11,7 +11,7 @@ export interface ImportedGraph {
   edges: EditorEdge[];
 }
 
-const DEFAULT_STYLE = { fillColor: '#3B82F6', strokeColor: '#1e293b', strokeWidth: 2, fontSize: 14 };
+const DEFAULT_STYLE = { fillColor: '#3B82F6', strokeColor: '#1e293b', strokeWidth: 2, fontSize: 14, textWrap: true };
 
 // ── Mermaid 解析 ────────────────────────────────────────────────────────────
 
@@ -231,6 +231,9 @@ export async function parseVsdx(file: File): Promise<ImportedGraph> {
   const nodeMap = new Map<string, EditorNode>();
   const connectorMap = new Map<string, { begin?: string; end?: string }>();
 
+  // Visio 单位是英寸，转为屏幕像素（1in = 72px）
+  const scale = 72;
+
   // 第一遍：识别形状（2D 节点）与连接线（1D 形状）
   for (const shape of shapes) {
     const id = shape.getAttribute('ID')!;
@@ -242,20 +245,23 @@ export async function parseVsdx(file: File): Promise<ImportedGraph> {
     }
     const pinX = num(cells.get('PinX'));
     const pinY = num(cells.get('PinY'));
-    const width = num(cells.get('Width')) || 1;
-    const height = num(cells.get('Height')) || 0.5;
+    const hasSize = num(cells.get('Width')) > 0 && num(cells.get('Height')) > 0;
     const label = shapeText(shape, ns) || cells.get('Label') || `形状 ${id}`;
     const nameU = shape.getAttribute('NameU') || '';
+    const type = mapVisioType(nameU, label);
+    // 有尺寸的 shape（Visio 提供了 Width/Height）按原尺寸换算；
+    // 缺尺寸的 shape（主控形状/简化保存）按标签自适应，避免小框文字溢出。
+    const { w: nodeW, h: nodeH } = hasSize
+      ? { w: num(cells.get('Width')) * scale, h: num(cells.get('Height')) * scale }
+      : autoBoxSize(label, type, 14);
 
-    // Visio 单位是英寸，转为屏幕像素（1in = 72px，居中偏移）
-    const scale = 72;
     nodeMap.set(id, {
       id,
-      type: mapVisioType(nameU, label),
-      position: { x: pinX * scale - (width * scale) / 2, y: pinY * scale - (height * scale) / 2 },
+      type,
+      position: { x: pinX * scale - nodeW / 2, y: pinY * scale - nodeH / 2 },
       data: { label, style: mapVisioStyle(nameU) },
-      width: width * scale,
-      height: height * scale,
+      width: nodeW,
+      height: nodeH,
     });
   }
 
@@ -316,6 +322,51 @@ function shapeText(shape: Element, ns: string): string {
 function num(v: string | undefined): number {
   const n = parseFloat(v || '0');
   return isNaN(n) ? 0 : n;
+}
+
+/**
+ * 粗估文本显示宽度：中日韩全角按 1×fontSize，其余按 ~0.55×fontSize。
+ * 用于缺 Width/Height 的 Visio shape 自适应尺寸。
+ */
+function measureTextWidth(text: string, fontSize: number): number {
+  let w = 0;
+  for (const ch of text) {
+    const wide =
+      (ch >= '\u1100' && ch <= '\u115f') ||
+      (ch >= '\u2e80' && ch <= '\ua4cf' && ch !== '\u303f') ||
+      (ch >= '\uac00' && ch <= '\ud7a3') ||
+      (ch >= '\uf900' && ch <= '\ufaff') ||
+      (ch >= '\ufe30' && ch <= '\ufe4f') ||
+      (ch >= '\uff00' && ch <= '\uff60') ||
+      (ch >= '\uffe0' && ch <= '\uffe6');
+    w += wide ? fontSize : fontSize * 0.55;
+  }
+  return w;
+}
+
+/**
+ * 缺尺寸 Visio shape 的自适应尺寸：按标签宽度 + 形状类型给出可容纳文本的框体。
+ * @param type 已映射的节点类型（diamond 需要更宽裕的水平空间）
+ */
+function autoBoxSize(label: string, type: NodeType, fontSize: number): { w: number; h: number } {
+  const text = (label || '').trim();
+  const tw = measureTextWidth(text, fontSize);
+  const lineH = fontSize * 1.35;
+  const padX = fontSize * 1.6;
+  const padY = fontSize * 1.15;
+
+  if (type === 'diamond') {
+    // 菱形越往上下越窄，需更大包络：宽按文本 + 2.2 字号留白，高按文本行数 ×2.4
+    const w = Math.max(110, Math.ceil(tw + fontSize * 2.4));
+    const lines = Math.max(1, Math.ceil(tw / Math.max(w - fontSize * 2.5, 1)));
+    const h = Math.max(72, Math.ceil(lines * lineH * 2.4));
+    return { w, h };
+  }
+
+  const w = Math.max(96, Math.ceil(tw + padX));
+  const lines = Math.max(1, Math.ceil(tw / Math.max(w - padX, 1)));
+  const h = Math.max(48, Math.ceil(lines * lineH + padY));
+  return { w, h };
 }
 
 function normalizeType(t: string | undefined): NodeType {

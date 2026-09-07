@@ -118,6 +118,16 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
           <button style={styles.closeBtn} onClick={handleClose}>✕</button>
         </div>
 
+        {/* 隐藏的文件输入：常驻渲染于弹窗顶层（勿放入任何条件分支——
+            否则「选择文件」点击时 input 未挂载，ref 为 null，点击无反应） */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,.lsd,.vsdx,.mmd,.mermaid,.puml,.plantuml"
+          style={{ display: 'none' }}
+          onChange={handleFileSelect}
+        />
+
         {step === 'source' ? (
           <div style={{ ...styles.content, flexDirection: 'column' as const }}>
             <div style={{ ...styles.sourceGrid, flexDirection: 'row' as const }}>
@@ -181,20 +191,11 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
         ) : (
           <div style={styles.content}>
             {source === 'file' && (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,.lsd,.vsdx,.mmd,.mermaid,.puml,.plantuml"
-                  style={{ display: 'none' }}
-                  onChange={handleFileSelect}
-                />
-                <div style={styles.dropZone} onClick={() => fileInputRef.current?.click()}>
-                  <span style={styles.dropIcon}>📁</span>
-                  <p style={styles.dropText}>点击选择文件或拖拽到此处</p>
-                  <p style={styles.dropHint}>支持 .lsd, .json, .vsdx, .mmd, .puml</p>
-                </div>
-              </>
+              <div style={styles.dropZone} onClick={() => fileInputRef.current?.click()}>
+                <span style={styles.dropIcon}>📁</span>
+                <p style={styles.dropText}>点击选择文件或拖拽到此处</p>
+                <p style={styles.dropHint}>支持 .lsd, .json, .vsdx, .mmd, .puml</p>
+              </div>
             )}
             {source === 'url' && (
               <div style={styles.field}>
