@@ -180,7 +180,19 @@ function extractSinglePage(graph: any): Page | null {
       grid: { visible: false, size: 20, type: 'dot' },
     } as unknown as Page;
   }
-  return null;
+  // 空文档兜底：graph 存在但不含 pages/nodes/edges（如仅 meta 的新建空白文档）时，
+  // 也构造一个可编辑空页，保证命令历史引擎能初始化（否则空文档所有编辑静默失效）。
+  return {
+    id: 'page_1',
+    name: '未命名',
+    nodes: [],
+    edges: [],
+    groups: [],
+    data: {},
+    viewport: { x: 0, y: 0, zoom: 1 },
+    background: '#fafafa',
+    grid: { visible: false, size: 20, type: 'dot' },
+  } as unknown as Page;
 }
 
 /** 从外部 graph 提取全部页面（2.4.1 多页文档；单页格式兼容） */
@@ -232,6 +244,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [imgProgress, setImgProgress] = useState(0);
   /** 导出格式面板（工具栏「导出」统一入口） */
   const [exportPanelOpen, setExportPanelOpen] = useState(false);
+  /** 左侧栏形状拖拽经过画布（显示可放置高亮） */
+  const [dragOverCanvas, setDragOverCanvas] = useState(false);
   /** 画布变换状态（来自 CanvasStage 回调） */
   const [zoom, setZoom] = useState(1);
   const [originX, setOriginX] = useState(0);
@@ -352,31 +366,103 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   /** 从左侧栏添加形状到画布中心 */
   const handleAddShape = useCallback((type: string) => {
     const history = historyRef.current;
-    if (!history || readOnly) return;
-    const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    const canvasCenter = { x: 400, y: 300 };
-    // B6/C7：zone 容器与网络素材（firewall/router/server…）按其 SymbolDef 默认添加，
-    // 否则退化为 120×60 空白矩形；默认样式含语义色卡片底。
-    const def = symbolDefForType(type);
-    const useDefDefaults = (type === 'zone' || !!def.iconSvg) && !!def;
-    history.execute(
-      new AddNodeCommand(
-        {
-          id,
-          type: type as any,
-          x: canvasCenter.x - (useDefDefaults ? def.defaultWidth : 120) / 2,
-          y: canvasCenter.y - (useDefDefaults ? def.defaultHeight : 60) / 2,
-          width: useDefDefaults ? def.defaultWidth : 120,
-          height: useDefDefaults ? def.defaultHeight : 60,
-          label: '',
-          style: useDefDefaults ? { ...def.defaultStyle } : {},
-        },
-        `添加 ${type}`,
-      ),
-    );
-    setSelectedIds([id]);
-    setSelectedType(type);
+    if (!history) {
+      // 失败可见：编辑器命令引擎未就绪时给出提示，避免“点了没反应”无法定位
+      setImgError('编辑器命令引擎未就绪（history 未初始化），请刷新页面或重开文档');
+      return;
+    }
+    if (readOnly) return;
+    try {
+      const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      const canvasCenter = { x: 400, y: 300 };
+      // B6/C7：zone 容器与网络素材（firewall/router/server…）按其 SymbolDef 默认添加，
+      // 否则退化为 120×60 空白矩形；默认样式含语义色卡片底。
+      const def = symbolDefForType(type);
+      const useDefDefaults = (type === 'zone' || !!def.iconSvg) && !!def;
+      history.execute(
+        new AddNodeCommand(
+          {
+            id,
+            type: type as any,
+            x: canvasCenter.x - (useDefDefaults ? def.defaultWidth : 120) / 2,
+            y: canvasCenter.y - (useDefDefaults ? def.defaultHeight : 60) / 2,
+            width: useDefDefaults ? def.defaultWidth : 120,
+            height: useDefDefaults ? def.defaultHeight : 60,
+            label: '',
+            style: useDefDefaults ? { ...def.defaultStyle } : {},
+          },
+          `添加 ${type}`,
+        ),
+      );
+      setSelectedIds([id]);
+      setSelectedType(type);
+    } catch (err) {
+      console.error('添加形状失败:', err);
+      setImgError(`添加形状失败：${err instanceof Error ? err.message : String(err)}`);
+    }
   }, [readOnly]);
+
+  /** 左侧栏形状拖入画布区：声明可接收（否则 onDrop 不触发，浏览器显示禁止光标） */
+  const handleCanvasDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    // 画布区无其他外部 HTML5 拖入源（Ruler 参考线是画布内部拖放，由 Ruler 自身处理），
+    // 故对外部拖拽一律放行声明可接收；drop 端再校验是否为形状。若在此用自定义 MIME
+    // 过滤（dragover 阶段 types 可能被浏览器过滤为空）会导致「能拖不能放」。
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    setDragOverCanvas(true);
+  }, []);
+
+  /** 拖离画布区时取消可放置高亮 */
+  const handleCanvasDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    // relatedTarget 不在容器内才算真正离开（避免子元素间移动误关高亮）
+    if (!e.currentTarget.contains(e.relatedTarget as HTMLElement | null)) setDragOverCanvas(false);
+  }, []);
+
+  /** 画布区接收形状：落点（容器内屏幕坐标→逻辑坐标）为中心放置节点 */
+  const handleCanvasDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    setDragOverCanvas(false);
+    if (readOnly) return;
+    // 优先自定义 MIME，其次 text/plain（ShapePanel 双写兜底）
+    const type = e.dataTransfer.getData('application/lsd-shape') || e.dataTransfer.getData('text/plain');
+    if (!type) return;
+    e.preventDefault();
+    const history = historyRef.current;
+    if (!history) {
+      setImgError('编辑器命令引擎未就绪（history 未初始化），请刷新页面或重开文档');
+      return;
+    }
+    try {
+      const rect = e.currentTarget.getBoundingClientRect();
+      // 容器内坐标 → 逻辑坐标（与 Ruler/Grid/裁剪同一映射 screen=(logical+origin)·zoom）
+      const pt = logicalFromScreen(e.clientX - rect.left, e.clientY - rect.top, zoom, originX, originY);
+      // B6/C7：zone 与网络素材沿用其 SymbolDef 默认尺寸/样式，否则 120×60
+      const def = symbolDefForType(type);
+      const useDefDefaults = (type === 'zone' || !!def.iconSvg) && !!def;
+      const w = useDefDefaults ? def.defaultWidth : 120;
+      const h = useDefDefaults ? def.defaultHeight : 60;
+      const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      history.execute(
+        new AddNodeCommand(
+          {
+            id,
+            type: type as any,
+            x: Math.round(pt.x - w / 2),
+            y: Math.round(pt.y - h / 2),
+            width: w,
+            height: h,
+            label: '',
+            style: useDefDefaults ? { ...def.defaultStyle } : {},
+          },
+          `添加 ${type}`,
+        ),
+      );
+      setSelectedIds([id]);
+      setSelectedType(type);
+    } catch (err) {
+      console.error('拖放添加形状失败:', err);
+      setImgError(`拖放添加形状失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [readOnly, zoom, originX, originY]);
 
   /** 框选多选（CanvasStage onMultiSelect） */
   const handleMultiSelect = useCallback((ids: string[]) => {
@@ -1481,8 +1567,20 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
             </button>
           </div>
         )}
-        {/* 画布区（flex:1） */}
-        <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
+        {/* 画布区（flex:1）；含左侧栏形状拖放接收端（onDragOver/onDrop） */}
+        <div
+          style={{
+            flex: 1,
+            position: 'relative',
+            minWidth: 0,
+            ...(dragOverCanvas
+              ? { outline: '2px dashed var(--lsd-accent, #5fb7c4)', outlineOffset: -2, borderRadius: 4 }
+              : {}),
+          }}
+          onDragOver={handleCanvasDragOver}
+          onDragLeave={handleCanvasDragLeave}
+          onDrop={handleCanvasDrop}
+        >
         {/* 标尺 */}
         <Ruler
           zoom={zoom}

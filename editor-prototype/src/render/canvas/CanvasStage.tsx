@@ -93,10 +93,32 @@ export const CanvasStage = forwardRef(function CanvasStage({
   const containerRef = useRef<HTMLDivElement>(null);
   const zrRef = useRef<zrender.ZRenderType | null>(null);
   const elementsRef = useRef<Map<string, zrender.Element>>(new Map());
+  /** node.id → 该节点全部顶层元素（shape/label/badge/子流程 group），拖拽时增量整体平移 */
+  const nodeElsRef = useRef<Map<string, zrender.Element[]>>(new Map());
+  /** edge.id → 该边全部元素（折线+箭头+跨页导航），拖拽中局部替换相连边 */
+  const edgeElsRef = useRef<Map<string, zrender.Element[]>>(new Map());
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const selectedIdRef = useRef(selectedId);
   const selectedIdsRef = useRef<string[]>(selectedIds || []);
+  /** 最新 props 供一次性绑定的 zr 事件读取（避免闭包过期） */
+  const propsRef = useRef({ readOnly, gridSize, onSelect, onMoveCommit });
+  propsRef.current = { readOnly, gridSize, onSelect, onMoveCommit };
+  /** 节点拖拽状态（v5 脏矩形增量：drift 平移节点元素 + setShape 重路由相连边，零重建） */
+  const dragRef = useRef<null | {
+    nodeId: string;
+    /** 被拖节点全部顶层元素引用（nodeElsRef 快照；拖拽中不重建故引用持续有效） */
+    els: zrender.Element[];
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    /** 起拖后累计位移（drift 按相对增量调用；也用于去重与最终吸附） */
+    lastDx: number;
+    lastDy: number;
+    /** 已越过起拖阈值（≥4px），避免点击抖动被提交成误移动 */
+    moved: boolean;
+  }>(null);
 
   // 暴露 focusNode 方法供 Viewer 深链使用
   useImperativeHandle(ref, () => ({
@@ -133,137 +155,186 @@ export const CanvasStage = forwardRef(function CanvasStage({
   selectedIdRef.current = selectedId;
   selectedIdsRef.current = selectedIds || [];
 
-  /** 渲染全部元素 */
+  /** 元素登记：按 key 分类收集，供拖拽局部重建后清理/重查 */
+  const pushElLocal = (map: Map<string, zrender.Element[]>, key: string, el: zrender.Element | null) => {
+    if (!el) return;
+    const arr = map.get(key);
+    if (arr) arr.push(el);
+    else map.set(key, [el]);
+  };
+
+  /** 挂载一条边（shape+箭头 → zr），拖拽局部重建与全量渲染共用保证视觉一致 */
+  const mountEdge = (edge: ViewEdge, nodeById: Map<string, ViewNode>) => {
+    const zrIns = zrRef.current;
+    if (!zrIns) return;
+    const draw = edgeToSpecs(edge, nodeById);
+    if (!draw) return;
+    for (const spec of draw.shapes) {
+      const el = createShapeFromSpec(spec);
+      if (!el) continue;
+      (el as any).attr('id', edge.id);
+      (el as any).attr('cursor', 'pointer');
+      if (draw.animated && spec.kind === 'polyline') (el as any).__lsdAnimated = true;
+      zrIns.add(el);
+      pushElLocal(edgeElsRef.current, edge.id, el);
+      if (spec.kind === 'polyline') elementsRef.current.set(edge.id, el);
+    }
+    // 跨页边：导航图标锚在源节点上
+    if (draw.targetPageId) {
+      const colorNav = getCssVar('--lsd-sem-cloud', '#d9b871');
+      const sourceNode = nodeById.get(edge.source);
+      if (sourceNode) {
+        const { x, y } = sourceNode.position;
+        const width = sourceNode.width ?? 120;
+        const navIcon = new zrender.Text({
+          style: { text: '⇢', x: x + width / 2, y: y - 16, fill: colorNav, fontSize: 14, align: 'center' },
+        });
+        (navIcon as any).attr('cursor', 'pointer');
+        navIcon.on('click', () => onNavigatePage?.(draw.targetPageId!));
+        zrIns.add(navIcon);
+        elementsRef.current.set(`${edge.id}-nav`, navIcon);
+        pushElLocal(nodeElsRef.current, edge.source, navIcon);
+      }
+    }
+  };
+
+  /** 挂载一个节点（shape+label+badge → zr），拖拽局部重建与全量渲染共用 */
+  const mountNode = (node: ViewNode) => {
+    const zrIns = zrRef.current;
+    if (!zrIns) return;
+    const readOnlyNow = propsRef.current.readOnly;
+    const isSelected = selectedIdsRef.current.includes(node.id) || node.id === selectedIdRef.current;
+    const draggable = !readOnlyNow && !(node.data as { locked?: boolean } | undefined)?.locked;
+    const colorSelected = getCssVar('--lsd-accent', '#5fb7c4');
+    const colorCollapse = getCssVar('--lsd-text-muted', '#8493a6');
+    const draw = nodeToSpecs(node);
+    for (const spec of draw.shapes) {
+      // 图标/装饰层（fill none 白线稿）保持自身描边；卡片底色层才做高亮描边
+      const isDecorLayer = (spec as any).fill === 'none';
+      const shapeSpec = isSelected && !isDecorLayer
+        ? { ...spec, stroke: colorSelected, lineWidth: (spec as any).lineWidth ? (spec as any).lineWidth + 2 : 3 }
+        : spec;
+      const el = createShapeFromSpec(shapeSpec);
+      if (!el) continue;
+      (el as any).attr('id', node.id);
+      (el as any).attr('cursor', draggable ? 'grab' : 'pointer');
+      (el as { __lsdNodeId?: string }).__lsdNodeId = node.id;
+      zrIns.add(el);
+      elementsRef.current.set(node.id, el);
+      pushElLocal(nodeElsRef.current, node.id, el);
+    }
+    // 文字标签
+    if (draw.label) {
+      const labelEl = createShapeFromSpec(draw.label);
+      if (labelEl) {
+        (labelEl as any).attr('cursor', draggable ? 'grab' : 'pointer');
+        (labelEl as { __lsdNodeId?: string }).__lsdNodeId = node.id;
+        zrIns.add(labelEl);
+        pushElLocal(nodeElsRef.current, node.id, labelEl);
+      }
+    }
+    // 折叠/展开指示器
+    const hasChildren = node.data?.children && node.data.children.length > 0;
+    if ((node.type === 'predefinedProcess' || hasChildren) && node.data) {
+      const { x, y } = node.position;
+      const width = node.width ?? 120;
+      const collapsed = node.data.collapsed === true;
+      const badge = new zrender.Text({
+        style: {
+          text: collapsed ? '▶' : '▼',
+          x: x + width - 14,
+          y: y + 4,
+          fill: colorCollapse,
+          fontSize: 10,
+          align: 'right',
+        },
+      });
+      (badge as any).attr('cursor', 'pointer');
+      badge.on('click', () => onCollapseToggle?.(node.id));
+      zrIns.add(badge);
+      elementsRef.current.set(`${node.id}-collapse`, badge);
+      // 徽标不打 __lsdNodeId：保留自身折叠点击；随节点组收集（重建时一并清理）
+      pushElLocal(nodeElsRef.current, node.id, badge);
+    }
+  };
+
+  /** 渲染全部元素（nodes/edges/选中态全量重建；数据变化/初始化时调用） */
   const renderAll = () => {
     const zr = zrRef.current;
     if (!zr) return;
-
     const currentNodes = nodesRef.current;
     const currentEdges = edgesRef.current;
-    const currentSelectedId = selectedIdRef.current;
-    const currentSelectedIds = selectedIdsRef.current;
-
-    // 读取主题实际色值（canvas 绘制无法直接用 var()）
-    const colorSelected = getCssVar('--lsd-accent', '#5fb7c4');
-    const colorNav = getCssVar('--lsd-sem-cloud', '#d9b871');
-    const colorCollapse = getCssVar('--lsd-text-muted', '#8493a6');
-
     zr.clear();
     elementsRef.current.clear();
-
+    nodeElsRef.current.clear();
+    edgeElsRef.current.clear();
     const nodeById = new Map<string, ViewNode>(currentNodes.map((n) => [n.id, n]));
-
-    // 渲染边
-    for (const edge of currentEdges) {
-      const draw = edgeToSpecs(edge, nodeById);
-      if (!draw) continue;
-      for (const spec of draw.shapes) {
-        const el = createShapeFromSpec(spec);
-        if (el) {
-          (el as any).attr('id', edge.id);
-          (el as any).attr('cursor', 'pointer');
-          // 动画边（虚线流动）：标记折线元素，供 GIF 导出逐帧驱动
-          if (draw.animated && spec.kind === 'polyline') {
-            (el as any).__lsdAnimated = true;
-          }
-          zr.add(el);
-          elementsRef.current.set(edge.id, el);
-        }
-      }
-      // 跨页边：在起点添加导航图标
-      if (draw.targetPageId) {
-        const sourceNode = nodeById.get(edge.source);
-        if (sourceNode) {
-          const { x, y } = sourceNode.position;
-          const width = sourceNode.width ?? 120;
-          const navIcon = new zrender.Text({
-            style: {
-              text: '⇢',
-              x: x + width / 2,
-              y: y - 16,
-              fill: colorNav,
-              fontSize: 14,
-              align: 'center',
-            },
-          });
-          (navIcon as any).attr('cursor', 'pointer');
-          navIcon.on('click', () => onNavigatePage?.(draw.targetPageId!));
-          zr.add(navIcon);
-          elementsRef.current.set(`${edge.id}-nav`, navIcon);
-        }
-      }
-    }
-
-    // 渲染节点（B6：zone 容器垫底先绘制，避免盖住其内部节点）
+    // 先边后节点（zone 垫底绘制、普通节点在上、边在节点下方）
+    for (const edge of currentEdges) mountEdge(edge, nodeById);
     const zoneNodes = currentNodes.filter((n) => n.type === 'zone');
     const regularNodes = currentNodes.filter((n) => n.type !== 'zone');
-    for (const node of [...zoneNodes, ...regularNodes]) {
-      const draw = nodeToSpecs(node);
-      const isSelected = currentSelectedIds?.includes(node.id) || node.id === currentSelectedId;
+    for (const node of [...zoneNodes, ...regularNodes]) mountNode(node);
+    // useDirtyRect 脏矩形与"全量重建（clear+逐个 add）"不兼容：重建后靠新旧 displayList 增量对比
+    // 判定重绘，新元素与上次引用对不上会被漏画（表现为"第一个能显示、后续添加的显示不出来"）。
+    // 因此全量重建结束必须强制一次同步整屏重绘（paintAll 会重置脏矩形状态），拖拽增量路径不受影响。
+    const painter = (zr as any).painter;
+    if (painter && typeof painter.refresh === 'function') painter.refresh({ paintAll: true });
+    else zr.refresh();
+  };
 
-      for (const spec of draw.shapes) {
-        // 图标/装饰层（fill none 白线稿）保持自身描边；卡片底色层才做选中高亮描边
-        const isDecorLayer = (spec as any).fill === 'none';
-        const shapeSpec = isSelected && !isDecorLayer
-          ? { ...spec, stroke: colorSelected, lineWidth: (spec as any).lineWidth ? (spec as any).lineWidth + 2 : 3 }
-          : spec;
-        const el = createShapeFromSpec(shapeSpec);
-        if (el) {
-          (el as any).attr('id', node.id);
-          (el as any).attr('cursor', 'pointer');
-          zr.add(el);
-          elementsRef.current.set(node.id, el);
-        }
-      }
-      // 渲染文字标签
-      if (draw.label) {
-        const labelEl = createShapeFromSpec(draw.label);
-        if (labelEl) {
-          (labelEl as any).attr('cursor', 'pointer');
-          zr.add(labelEl);
-        }
-      }
-
-      // 渲染折叠指示器（子流程折叠/展开时）
-      const hasChildren = node.data?.children && node.data.children.length > 0;
-      if (node.data?.collapsed && (node.type === 'predefinedProcess' || hasChildren)) {
-        const { x, y } = node.position;
-        const width = node.width ?? 120;
-        const badge = new zrender.Text({
-          style: {
-            text: '▶',
-            x: x + width - 14,
-            y: y + 4,
-            fill: colorCollapse,
-            fontSize: 10,
-            align: 'right',
-          },
-        });
-        (badge as any).attr('cursor', 'pointer');
-        badge.on('click', () => onCollapseToggle?.(node.id));
-        zr.add(badge);
-        elementsRef.current.set(`${node.id}-collapse`, badge);
-
-        // 渲染展开指示器（如果展开且有 children）
-      } else if (!node.data?.collapsed && (node.type === 'predefinedProcess' || hasChildren)) {
-        const { x, y } = node.position;
-        const width = node.width ?? 120;
-        const badge = new zrender.Text({
-          style: {
-            text: '▼',
-            x: x + width - 14,
-            y: y + 4,
-            fill: colorCollapse,
-            fontSize: 10,
-            align: 'right',
-          },
-        });
-        (badge as any).attr('cursor', 'pointer');
-        badge.on('click', () => onCollapseToggle?.(node.id));
-        zr.add(badge);
-        elementsRef.current.set(`${node.id}-collapse`, badge);
-      }
+  /** 命中元素沿 parent 链向上找所属节点（子流程 Group 的内部子图元 → Group 上的 __lsdNodeId） */
+  const resolveNodeId = (target: unknown): string | null => {
+    let el = target as (zrender.Element & { __lsdNodeId?: string }) | null | undefined;
+    while (el) {
+      if (el.__lsdNodeId) return el.__lsdNodeId;
+      el = el.parent as (zrender.Element & { __lsdNodeId?: string }) | null | undefined;
     }
+    return null;
+  };
+
+  /**
+   * 原地更新一条边的几何（拖拽重路由用）：按 nodeById 重算路由 spec，setShape 更新既有元素
+   * （polyline/polygon/ellipse 点与位置），不 remove/add、不重建 → 脏矩形只重绘该边区域。
+   * 元素数/类型与 spec 不匹配时（异常态）回退到整边重建。
+   */
+  const updateEdgeEls = (edge: ViewEdge, nodeById: Map<string, ViewNode>) => {
+    const zrIns = zrRef.current;
+    if (!zrIns) return;
+    const draw = edgeToSpecs(edge, nodeById);
+    if (!draw) return;
+    const els = edgeElsRef.current.get(edge.id);
+    if (!els || els.length !== draw.shapes.length) {
+      // 回退：移除旧元素重建（仅异常时发生）
+      const old = edgeElsRef.current.get(edge.id);
+      if (old) for (const o of old) zrIns.remove(o);
+      edgeElsRef.current.delete(edge.id);
+      const prevNav = elementsRef.current.get(`${edge.id}-nav`);
+      if (prevNav) zrIns.remove(prevNav);
+      elementsRef.current.delete(edge.id);
+      elementsRef.current.delete(`${edge.id}-nav`);
+      mountEdge(edge, nodeById);
+      return;
+    }
+    draw.shapes.forEach((spec, i) => {
+      const el = els[i] as any;
+      if (!el) return;
+      const sh = el.shape || {};
+      if (spec.kind === 'polyline' || spec.kind === 'polygon') {
+        if (sh && sh.points) el.setShape({ points: spec.points });
+      } else if (spec.kind === 'ellipse') {
+        if (sh && sh.cx != null) el.setShape({ cx: spec.cx, cy: spec.cy, rx: spec.rx, ry: spec.ry });
+      }
+      el.dirty();
+    });
+    // 跨页导航图标锚在源节点，随源节点 drift 平移，无需处理
+  };
+
+  /** 拖拽中强制画布按脏矩形同步增量重绘（绕开 zrender 异步 refresh 的不确定性） */
+  const incrementalRefresh = () => {
+    const zrIns = zrRef.current;
+    if (!zrIns) return;
+    const painter = (zrIns as any).painter;
+    if (painter && typeof painter.refresh === 'function') painter.refresh();
   };
 
   // ── 初始化 zrender ──────────────────────────────────────────────────────
@@ -271,7 +342,9 @@ export const CanvasStage = forwardRef(function CanvasStage({
     const container = containerRef.current;
     if (!container) return;
 
-    const zr = zrender.init(container);
+    // useDirtyRect：开启 zrender 脏矩形增量刷新——拖拽等高频小改动只重绘变化区域，
+    // 避免整层 clear+全量重绘（v1/v4 卡顿/闪烁的根源；多人/大图场景资源消耗最小）
+    const zr = zrender.init(container, { useDirtyRect: true });
     zrRef.current = zr;
 
     // 通知外部 zr 实例已就绪（用于 PNG 导出等）
@@ -290,8 +363,13 @@ export const CanvasStage = forwardRef(function CanvasStage({
 
     renderAll();
 
-    // 边/节点点击
+    // 边/节点点击（先按 __lsdNodeId 判定节点，未命中再回退 _id → 边选中，否则空白取消选中）
     zr.on('click', (e: any) => {
+      const nodeId = resolveNodeId(e?.target);
+      if (nodeId) {
+        onSelect(nodeId);
+        return;
+      }
       const targetId = (e.target as any)?._id || (e.target as any)?.attr('id');
       if (targetId) {
         onSelect(targetId);
@@ -300,7 +378,112 @@ export const CanvasStage = forwardRef(function CanvasStage({
       }
     });
 
+    // ── 节点拖拽（v5 增量）：起拖 → 节点元素 drift 平移 + 相连边 setShape 重路由 → mouseup 提交 ──
+    // 依赖 useDirtyRect 脏矩形增量刷新：每帧只重绘变化元素的新旧位置小区域，零 remove/add、零整层重绘。
+    // （演进：v1 全量重建=卡顿闪烁；v2/v3 drift 但 useDirtyRect=false=整层重绘路径不可靠/中间帧丢；
+    //  v4 局部重建+paintAll=每帧整层清空重绘=闪烁且开销大。v5 为资源最小且不闪的最终形态。）
+    // 注意：mousedown 不调用 onSelect（会触发 React 全量重建使元素引用失效），选中统一在 mouseup 处理。
+    const onDocMouseMove = (ev: MouseEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = ev.clientX - d.startX;
+      const dy = ev.clientY - d.startY;
+      if (!d.moved) {
+        // 起拖阈值：移动 <4px 视为点击，不产生位移
+        if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+        d.moved = true;
+      }
+      if (dx === d.lastDx && dy === d.lastDy) return;
+      const incX = dx - d.lastDx;
+      const incY = dy - d.lastDy;
+      d.lastDx = dx;
+      d.lastDy = dy;
+      // 1) 节点元素整体平移（drift 自动 markRedraw → 脏矩形只重绘其新旧区域）
+      const els = d.els;
+      for (let k = 0; k < els.length; k++) els[k].drift(incX, incY);
+      // 2) 相连边实时重路由：原地 setShape 更新（不重建）
+      const tempNodes = nodesRef.current.map((n) =>
+        n.id === d.nodeId ? { ...n, position: { x: d.origX + dx, y: d.origY + dy } } : n,
+      );
+      const tempNodeById = new Map<string, ViewNode>(tempNodes.map((n) => [n.id, n]));
+      for (const edge of edgesRef.current) {
+        if (edge.source === d.nodeId || edge.target === d.nodeId) updateEdgeEls(edge, tempNodeById);
+      }
+      // 3) 脏矩形同步增量重绘
+      incrementalRefresh();
+    };
+
+    const endDrag = () => {
+      document.removeEventListener('mousemove', onDocMouseMove);
+      document.removeEventListener('mouseup', endDrag);
+      window.removeEventListener('blur', endDrag);
+      const d = dragRef.current;
+      dragRef.current = null;
+      if (!d) return;
+      const nodeId = d.nodeId;
+      // 单击（未越阈值）：仅选中，不产生位移/历史（React 重建会把节点留在原位）
+      if (!d.moved) {
+        propsRef.current.onSelect?.(nodeId);
+        return;
+      }
+      // 最终坐标对齐网格（提交吸附值；画布元素同步吸附消除释放跳变）
+      const gs = propsRef.current.gridSize > 0 ? propsRef.current.gridSize : 0;
+      const fx = gs > 0 ? Math.round((d.origX + d.lastDx) / gs) * gs : d.origX + d.lastDx;
+      const fy = gs > 0 ? Math.round((d.origY + d.lastDy) / gs) * gs : d.origY + d.lastDy;
+      const els = d.els;
+      const alignX = fx - (d.origX + d.lastDx);
+      const alignY = fy - (d.origY + d.lastDy);
+      for (let k = 0; k < els.length; k++) els[k].drift(alignX, alignY);
+      const alignedNodes = nodesRef.current.map((n) =>
+        n.id === nodeId ? { ...n, position: { x: fx, y: fy } } : n,
+      );
+      const alignedById = new Map<string, ViewNode>(alignedNodes.map((n) => [n.id, n]));
+      for (const edge of edgesRef.current) {
+        if (edge.source === nodeId || edge.target === nodeId) updateEdgeEls(edge, alignedById);
+      }
+      incrementalRefresh();
+      propsRef.current.onSelect?.(nodeId);
+      // 有实际位移才提交命令（UpdateNodeCommand → 一条历史，可撤销/重做）；未跨网格线自动归位不产生历史
+      if (fx !== d.origX || fy !== d.origY) {
+        propsRef.current.onMoveCommit?.([{ id: nodeId, x: fx, y: fy }]);
+      }
+    };
+    const onZrMouseDown = (e: any) => {
+      if (propsRef.current.readOnly) return;
+      const nodeId = resolveNodeId(e?.target);
+      if (!nodeId) return;
+      const node = nodesRef.current.find((n) => n.id === nodeId);
+      if (!node || (node.data as { locked?: boolean } | undefined)?.locked) return;
+      const native = (e as any)?.event as MouseEvent | undefined;
+      if (!native) return;
+      // 记录节点全部顶层元素引用（拖拽全程不重建，引用保持有效；选中放到 mouseup，避免中途 React 重建）
+      const els = nodeElsRef.current.get(nodeId) ?? [];
+      dragRef.current = {
+        nodeId,
+        els,
+        startX: native.clientX,
+        startY: native.clientY,
+        origX: node.position.x,
+        origY: node.position.y,
+        moved: false,
+        lastDx: 0,
+        lastDy: 0,
+      };
+      document.addEventListener('mousemove', onDocMouseMove);
+      document.addEventListener('mouseup', endDrag);
+      // 兜底：鼠标拖出窗口（在浏览器外松开）时结束拖拽
+      window.addEventListener('blur', endDrag);
+      native.preventDefault?.();
+    };
+    zr.on('mousedown', onZrMouseDown);
+
+
+
     return () => {
+      document.removeEventListener('mousemove', onDocMouseMove);
+      document.removeEventListener('mouseup', endDrag);
+      window.removeEventListener('blur', endDrag);
+      zr.off('mousedown', onZrMouseDown);
       zr.dispose();
       zrRef.current = null;
     };
@@ -337,11 +520,11 @@ export const CanvasStage = forwardRef(function CanvasStage({
     if (!zr) return;
 
     const dblClickHandler = (e: any) => {
-      const targetId = (e.target as any)?._id || (e.target as any)?.attr('id');
-      if (targetId) {
-        const node = nodesRef.current.find((n) => n.id === targetId);
+      const nodeId = resolveNodeId(e?.target);
+      if (nodeId) {
+        const node = nodesRef.current.find((n) => n.id === nodeId);
         if (node && (node.type === 'predefinedProcess' || (node.data?.children?.length ?? 0) > 0)) {
-          onCollapseToggle?.(targetId);
+          onCollapseToggle?.(nodeId);
           return;
         }
       }

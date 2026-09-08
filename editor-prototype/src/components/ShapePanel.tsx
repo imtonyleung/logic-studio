@@ -13,23 +13,46 @@ interface Props {
   collapsed?: boolean;
 }
 
-/** 按 4+1 图类型分类形状（与定稿 ui-layout-spec-v1.md 第 2.2 节一致） */
-const CATEGORY_MAP: Record<string, { label: string; types: string[] }> = {
+/** 按 4+1 图类型分类形状（与定稿 ui-layout-spec-v1.md 第 2.2 节一致；不含“所有”，后者派生） */
+const SHAPE_CATEGORIES: Record<string, { label: string; types: string[] }> = {
   basic: { label: '基础', types: ['terminator', 'process', 'decision', 'data', 'document', 'cylinder', 'database', 'cloud', 'rect', 'circle', 'hexagon'] },
   flowchart: { label: '流程图', types: ['process', 'decision', 'terminator', 'data', 'document', 'cylinder', 'database', 'cloud', 'hexagon', 'circle', 'manualOperation', 'predefinedProcess', 'card', 'tape'] },
   structure: { label: '结构图', types: ['entity', 'relationship', 'boundary', 'selfContainedSystem', 'externalEntity', 'page', 'zone', 'internet', 'firewall', 'router', 'switch', 'server', 'laptop', 'phone'] },
   sequence: { label: '时序图', types: ['actor', 'message', 'lifeseline'] },
   stateMachine: { label: '状态机', types: ['state', 'activity', 'useCase'] },
-  all: { label: '所有', types: [] },
+};
+
+/**
+ * “所有”分类 = 各分类去重并集。
+ * 曾因写死 types: [] 导致“所有”页签永远空白、一个形状都加不进来；
+ * 现在从分类派生，新增形状只需在对应分类登记即自动出现。
+ */
+export const ALL_SHAPE_TYPES: string[] = [...new Set(Object.values(SHAPE_CATEGORIES).flatMap((c) => c.types))];
+
+/** 左侧栏形状分类（含派生的“所有”页签） */
+export const CATEGORY_MAP: Record<string, { label: string; types: string[] }> = {
+  ...SHAPE_CATEGORIES,
+  all: { label: '所有', types: ALL_SHAPE_TYPES },
 };
 
 /** 连线库分类（与定稿第 2.4 节一致） */
-const CONNECTOR_CATEGORIES: Record<string, { label: string; types: string[] }> = {
+export const CONNECTOR_CATEGORIES: Record<string, { label: string; types: string[] }> = {
   lineStyle: { label: '线型', types: ['straight', 'orthogonal', 'bezier', 'dashed', 'dotted', 'dashdot'] },
   singleArrow: { label: '单向箭头', types: ['classic', 'block', 'circle', 'diamond'] },
   doubleArrow: { label: '双向箭头', types: ['doubleClassic', 'doubleBlock'] },
   noArrow: { label: '无箭头', types: ['line', 'dashed'] },
 };
+
+/**
+ * 条目点击行为判定（单一事实来源，冒烟测试锁定该契约）：
+ * - 形状库条目：点击 = 复制一份添加到画布（add）
+ * - 连线库条目：点击 = 仅激活连线样式，绝不当作节点添加（activate）。
+ *   连线类型（straight/classic/circle…）无节点几何定义，若走 onAddShape 会
+ *   退化成 120×60 空白矩形（circle 还会与基础形状库同名节点语义串台）。
+ */
+export function clickBehavior(library: 'shape' | 'connector'): 'add' | 'activate' {
+  return library === 'shape' ? 'add' : 'activate';
+}
 
 export function ShapePanel({
   onAddShape,
@@ -39,13 +62,21 @@ export function ShapePanel({
   onToggleCollapse,
   collapsed = false,
 }: Props) {
-  const [activeCategory, setActiveCategory] = useState('basic');
+  const [activeCategory, setActiveCategory] = useState('basic'); // 形状库当前分类
+  const [activeConnectorCategory, setActiveConnectorCategory] = useState('lineStyle'); // 连线库当前分类
   const [activeLibrary, setActiveLibrary] = useState<'shape' | 'connector'>('shape');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // 两库各自记住上次的分类，切换库不串台（否则会出现“当前分类在该库不存在 → 列表空白”）
+  const currentCategory = activeLibrary === 'shape' ? activeCategory : activeConnectorCategory;
+  const switchCategory = (key: string) => {
+    if (activeLibrary === 'shape') setActiveCategory(key);
+    else setActiveConnectorCategory(key);
+  };
+
   // 根据当前库类型获取分类映射
   const categoryMap = activeLibrary === 'shape' ? CATEGORY_MAP : CONNECTOR_CATEGORIES;
-  const activeTypes = categoryMap[activeCategory]?.types ?? [];
+  const activeTypes = categoryMap[currentCategory]?.types ?? [];
 
   // 获取形状定义列表
   const defs = useMemo(() => {
@@ -218,16 +249,16 @@ export function ShapePanel({
         {Object.entries(categoryMap).map(([key, cat]) => (
           <button
             key={key}
-            onClick={() => setActiveCategory(key)}
+            onClick={() => switchCategory(key)}
             style={{
               flex: 1,
               padding: '4px 2px',
               fontSize: 11,
-              fontWeight: activeCategory === key ? 600 : 400,
-              color: activeCategory === key ? 'var(--lsd-accent)' : 'var(--lsd-text-muted)',
-              background: activeCategory === key ? 'var(--lsd-sem-frontend-fill)' : 'transparent',
+              fontWeight: currentCategory === key ? 600 : 400,
+              color: currentCategory === key ? 'var(--lsd-accent)' : 'var(--lsd-text-muted)',
+              background: currentCategory === key ? 'var(--lsd-sem-frontend-fill)' : 'transparent',
               border: '1px solid',
-              borderColor: activeCategory === key ? 'var(--lsd-accent)' : 'var(--lsd-border)',
+              borderColor: currentCategory === key ? 'var(--lsd-accent)' : 'var(--lsd-border)',
               borderRadius: 4,
               cursor: 'pointer',
             }}
@@ -260,14 +291,20 @@ export function ShapePanel({
               border: currentType === def.type ? '1px solid var(--lsd-accent)' : '1px solid transparent',
               background: currentType === def.type ? 'var(--lsd-sem-frontend-fill)' : 'transparent',
             }}
-            draggable
+            draggable={clickBehavior(activeLibrary) === 'add'}
             onDragStart={(e) => {
+              // 类型写两份：自定义 MIME 供画布精确识别；text/plain 兜底
+              // （部分场景自定义 MIME 会被浏览器过滤，导致拖过来却无法放置）。
               (e.dataTransfer as any).setData('application/lsd-shape', def.type);
-              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', def.type);
+              // 语义是“从图库复制一份到画布”（源项保留），effectAllowed 必须含 copy，
+              // 否则与接收端 dropEffect='copy' 无交集 → 浏览器禁止放置。
+              e.dataTransfer.effectAllowed = 'copy';
             }}
             onClick={() => {
               onSelectType(def.type);
-              onAddShape(def.type);
+              // 连线库条目只激活连线样式，绝不当作节点添加（防退化成 120×60 空白矩形）
+              if (clickBehavior(activeLibrary) === 'add') onAddShape(def.type);
             }}
           >
             <div style={{ width: 42, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
