@@ -8,15 +8,23 @@
  *
  * 精确像素导出路径（源码级验证）：
  *   1. 用与画布完全相同的 spec 链（nodeToSpecs/edgeToSpecs → createShapeFromSpec）
- *      构建全新图元（不带选中高亮、交互 UI）；
+ *      构建全新图元（不带选中高亮、交互 UI；动画边 polyline 打 __lsdAnimated
+ *      标记供 GIF 离屏逐帧驱动）；
  *   2. 离屏 zrender.init(host, {width:outW, height:outH, devicePixelRatio:1})；
  *   3. 全部图元放入 Group，Group 变换 world = logical·s + offset（zrender 源码
  *      getLocalTransform：先 scale 后 translate），s=min(outW/rw, outH/rh)，
  *      offset 令区域居中；
  *   4. getRenderedCanvas({pixelRatio:1, backgroundColor}) 取画布，再手动合成
  *      底色（兼容 singleCanvas 分支不刷底色的情况）。
+ *
+ * 矢量 SVG 路径（renderRegionToSvg）：同一场景 + 同一等比变换，改用 zrender 的
+ * SVG 渲染器（ssr 模式免 DOM），painter.setBackgroundColor 落底色 →
+ * painter.renderToString 直接序列化真矢量（与 PNG 像素级同构）。
  */
 import * as zrender from 'zrender';
+// 副作用：注册 svg painter（specElements 已注册 canvas painter）。
+// SVG 导出与 GIF 区域帧共用本模块的 offscreen 场景构建。
+import 'zrender/lib/svg/svg';
 import type { ViewNode, ViewEdge } from '../../bridge/to-view';
 import { nodeToSpecs, edgeToSpecs } from './specs';
 import { createShapeFromSpec } from './specElements';
@@ -72,12 +80,12 @@ export function logicalFromScreen(
 
 /**
  * 由内容 bbox 与倍率生成“保持比例”的推荐输出尺寸。
- * 单边超 MAX_OUTPUT_DIM 时整体等比降回上限内。
+ * 单边超 maxDim（默认 8192）时整体等比降回上限内。
  */
-export function recommendOutput(bounds: SceneBounds, factor: number): { w: number; h: number } {
+export function recommendOutput(bounds: SceneBounds, factor: number, maxDim = MAX_OUTPUT_DIM): { w: number; h: number } {
   let s = Math.max(0.01, factor || 1);
-  const mw = MAX_OUTPUT_DIM / Math.max(1, bounds.w);
-  const mh = MAX_OUTPUT_DIM / Math.max(1, bounds.h);
+  const mw = maxDim / Math.max(1, bounds.w);
+  const mh = maxDim / Math.max(1, bounds.h);
   if (s > mw || s > mh) s = Math.min(mw, mh);
   return { w: Math.max(1, Math.round(bounds.w * s)), h: Math.max(1, Math.round(bounds.h * s)) };
 }
@@ -140,7 +148,11 @@ export function buildSceneElements(nodes: ViewNode[], edges: ViewEdge[]): zrende
     if (!draw) continue;
     for (const spec of draw.shapes) {
       const el = createShapeFromSpec(spec);
-      if (el) els.push(el);
+      if (el) {
+        // 动画边（虚线流动）：标记 polyline，供离屏 GIF 导出逐帧驱动 dash 偏移
+        if (draw.animated && spec.kind === 'polyline') (el as { __lsdAnimated?: boolean }).__lsdAnimated = true;
+        els.push(el);
+      }
     }
   }
 
@@ -192,13 +204,17 @@ export function renderRegionToCanvas(
     zr.add(group);
     zr.refresh();
 
-    // getRenderedCanvas 在 singleCanvas 分支会直接返回活图层画布（不刷底色），
-    // 统一手动合成一次背景，保证输出始终为实底。
-    // （ZRender 类型定义未收录 getRenderedCanvas，与 utils/gif-export.ts 同法取值）
-    const zrCanvas = zr as unknown as {
-      getRenderedCanvas: (opts: { pixelRatio?: number; backgroundColor?: string }) => HTMLCanvasElement;
-    };
-    const src = zrCanvas.getRenderedCanvas({ pixelRatio: 1, backgroundColor });
+    // getRenderedCanvas 只定义在 zrender 的 Painter 上，ZRender 实例未转发该方法，
+    // 需经 zr.painter 访问（zrender 6.1.0 源码级确认：src/canvas/Painter.ts 定义，
+    // src/zrender.ts 的 ZRender 无转发）。singleCanvas 分支会直接返回活图层画布
+    // （不刷底色），故统一手动合成一次背景，保证输出始终为实底。
+    const painter = (zr as unknown as { painter?: unknown }).painter as
+      | { getRenderedCanvas: (opts: { pixelRatio?: number; backgroundColor?: string }) => HTMLCanvasElement }
+      | undefined;
+    if (!painter || typeof painter.getRenderedCanvas !== 'function') {
+      throw new Error('zrender painter 不可用（getRenderedCanvas 缺失）');
+    }
+    const src = painter.getRenderedCanvas({ pixelRatio: 1, backgroundColor });
     const out = document.createElement('canvas');
     out.width = w;
     out.height = h;
@@ -221,4 +237,61 @@ export function downloadPng(canvas: HTMLCanvasElement, filename: string) {
   a.href = canvas.toDataURL('image/png');
   a.download = filename.endsWith('.png') ? filename : `${filename}.png`;
   a.click();
+}
+
+/**
+ * 离屏矢量 SVG 渲染：与 renderRegionToCanvas 完全相同的场景 + 等比变换，
+ * 但用 zrender 的 SVG 渲染器（ssr 模式免真实 DOM）序列化真矢量。
+ * 返回独立可用的 <svg> 字符串（已含 xmlns/viewBox/底色 rect）。
+ */
+export function renderRegionToSvg(
+  nodes: ViewNode[],
+  edges: ViewEdge[],
+  region: SceneBounds,
+  outW: number,
+  outH: number,
+  backgroundColor = '#F2F4F7',
+): string {
+  const w = Math.max(1, Math.round(outW));
+  const h = Math.max(1, Math.round(outH));
+  // ssr:true → SVGPainter 不建 DOM、动画循环不启动；renderToString 直接读 storage 序列化
+  const zr = zrender.init(null as unknown as HTMLElement, {
+    width: w,
+    height: h,
+    renderer: 'svg',
+    ssr: true,
+  });
+  try {
+    const group = new zrender.Group();
+    const { s, offsetX, offsetY } = fitTransform(region, w, h);
+    group.x = offsetX;
+    group.y = offsetY;
+    group.scaleX = s;
+    group.scaleY = s;
+    for (const el of buildSceneElements(nodes, edges)) group.add(el);
+    zr.add(group);
+
+    const painter = (zr as unknown as { painter?: unknown }).painter as
+      | { renderToString: (opts?: { cssAnimation?: boolean; cssEmphasis?: boolean }) => string; setBackgroundColor?: (c: string) => void }
+      | undefined;
+    if (!painter || typeof painter.renderToString !== 'function') {
+      throw new Error('SVG painter 不可用（renderToString 缺失）');
+    }
+    painter.setBackgroundColor?.(backgroundColor);
+    // cssAnimation/cssEmphasis 关闭：导出静态 SVG（不内嵌 CSS 动画/强调样式）
+    return painter.renderToString({ cssAnimation: false, cssEmphasis: false });
+  } finally {
+    zr.dispose();
+  }
+}
+
+/** 触发 SVG 下载（Blob 文本，UTF-8） */
+export function downloadSvg(svg: string, filename: string) {
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.svg') ? filename : `${filename}.svg`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
-import * as zrender from 'zrender';
 import { pageToView } from './bridge/to-view';
 import { connectToEdge } from './bridge/from-view';
 import CanvasStage from './render/canvas/CanvasStage';
@@ -13,11 +12,14 @@ import { CropOverlay } from './components/CropOverlay';
 import {
   computeSceneBounds,
   renderRegionToCanvas,
+  renderRegionToSvg,
   downloadPng,
+  downloadSvg,
   initialCropBox,
   logicalFromScreen,
   type SceneBounds,
 } from './render/canvas/scene-export';
+import { exportRegionAnimatedGif } from './utils/gif-export';
 import { HintBar } from './components/HintBar';
 import { Ruler } from './components/Ruler';
 import { ReferenceLines } from './components/ReferenceLines';
@@ -212,8 +214,6 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   /** 个人组件库（2.4.4，localStorage 持久化） */
   const [components, setComponents] = useState<LibraryComponent[]>([]);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
-  /** zrender 实例，由 CanvasStage 通过 onZrReady 回调注入 */
-  const [zr, setZr] = useState<zrender.ZRenderType | undefined>();
   /** 视觉校验结果 */
   const [auditIssues, setAuditIssues] = useState<AuditIssue[] | null>(null);
   /** 是否显示自动生成图例 */
@@ -222,10 +222,14 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [layouting, setLayouting] = useState(false);
   /** 导出弹窗状态 */
   const [exportType, setExportType] = useState<'png' | 'svg' | 'gif' | null>(null);
-  /** PNG 裁剪导出任务（框选模式；非空时画布出现 CropOverlay） */
-  const [cropJob, setCropJob] = useState<null | { id: number; outW: number; outH: number; bounds: SceneBounds }>(null);
-  /** PNG 离屏渲染忙碌（转圈提示 + 防连点） */
-  const [pngBusy, setPngBusy] = useState(false);
+  /** 图片裁剪导出任务（PNG/SVG/GIF 共用框选模式；非空时画布出现 CropOverlay） */
+  const [cropJob, setCropJob] = useState<null | { id: number; type: 'png' | 'svg' | 'gif'; outW: number; outH: number; bounds: SceneBounds }>(null);
+  /** 图片离屏导出忙碌（转圈提示 + 防连点；GIF 异步期间常驻） */
+  const [imgBusy, setImgBusy] = useState(false);
+  /** 图片导出失败信息（浮层展示，避免静默无反应） */
+  const [imgError, setImgError] = useState<string | null>(null);
+  /** 导出进度（GIF 逐帧 0–100；PNG/SVG 同步瞬时不展示） */
+  const [imgProgress, setImgProgress] = useState(0);
   /** 导出格式面板（工具栏「导出」统一入口） */
   const [exportPanelOpen, setExportPanelOpen] = useState(false);
   /** 画布变换状态（来自 CanvasStage 回调） */
@@ -384,11 +388,6 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     if (readOnly) return;
     // 添加新节点的逻辑
   }, [readOnly]);
-
-  // 从 CanvasStage 获取 zr 实例
-  const handleZrReady = useCallback((instance: zrender.ZRenderType) => {
-    setZr(instance);
-  }, []);
 
   // 接住 CanvasStage 的变换和尺寸回调
   const handleZoomChange = useCallback((_zoom: number, _originX: number, _originY: number) => {
@@ -936,38 +935,56 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     }
   };
 
-  // ── PNG 裁剪/整幅导出（离屏精确渲染，走 scene-export） ─────────────────
-  /** 离屏渲染 region → W×H 并触发下载 */
-  const runPngRender = (region: SceneBounds, w: number, h: number, suffix: string) => {
+  // ── 图片导出（PNG/SVG/GIF 统一裁剪/整幅，离屏精确渲染走 scene-export） ──
+  /** 按 type 分发离屏渲染并触发下载（PNG/SVG 同步执行紧跟用户手势；GIF 异步逐帧带进度） */
+  const runImageRender = async (
+    type: 'png' | 'svg' | 'gif',
+    region: SceneBounds,
+    w: number,
+    h: number,
+    suffix: string,
+  ) => {
     const nodes = renderNodes;
     const edges = viewModel.edges as ViewEdge[];
     const fileBase = (docTitle || 'diagram').replace(/\s+/g, '_');
-    setPngBusy(true);
-    // 让 busy 提示先完成一次绘制，再执行同步离屏渲染（大图可能耗时数百 ms）
-    setTimeout(() => {
-      try {
+    const name = `${fileBase}_${suffix}_${w}x${h}`;
+    setImgError(null);
+    setImgBusy(true);
+    setImgProgress(0);
+    try {
+      if (type === 'png') {
         const canvas = renderRegionToCanvas(nodes, edges, region, w, h);
-        downloadPng(canvas, `${fileBase}_${suffix}_${w}x${h}.png`);
-      } catch (err) {
-        console.error('PNG 导出失败:', err);
-      } finally {
-        setPngBusy(false);
+        downloadPng(canvas, name);
+      } else if (type === 'svg') {
+        const svg = renderRegionToSvg(nodes, edges, region, w, h);
+        downloadSvg(svg, name);
+      } else {
+        await exportRegionAnimatedGif(nodes, edges, region, w, h, {
+          docTitle: name,
+          onProgress: (done, total) => setImgProgress(Math.round((done / total) * 100)),
+        });
       }
-    }, 30);
+    } catch (err) {
+      console.error(`${type.toUpperCase()} 导出失败:`, err);
+      setImgError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImgBusy(false);
+    }
   };
 
-  /** PNG 弹窗出口：full = 整幅等比导出；crop = 进入画布裁剪框选 */
-  const handlePngPick = (kind: 'crop' | 'full', w: number, h: number) => {
+  /** 图片弹窗出口：full = 整幅等比导出；crop = 进入画布裁剪框选 */
+  const handleImagePick = (kind: 'crop' | 'full', w: number, h: number) => {
+    const type = exportType ?? 'png';
     setExportType(null);
     if (!contentBounds || w <= 0 || h <= 0) return;
     if (kind === 'full') {
-      runPngRender(contentBounds, w, h, '全图');
+      void runImageRender(type, contentBounds, w, h, '全图');
       return;
     }
-    setCropJob({ id: Date.now(), outW: w, outH: h, bounds: contentBounds });
+    setCropJob({ id: Date.now(), type, outW: w, outH: h, bounds: contentBounds });
   };
 
-  /** 裁剪确认：屏幕框 → 逻辑区域 → 精确输出 W×H */
+  /** 裁剪确认：屏幕框 → 逻辑区域 → 按 cropJob.type 精确输出 W×H */
   const handleCropConfirm = (screenBox: SceneBounds) => {
     if (!cropJob) return;
     // 叠加层与画布共用同一套 screen = (logical + origin)·zoom 映射
@@ -979,9 +996,9 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       w: Math.max(1, br.x - tl.x),
       h: Math.max(1, br.y - tl.y),
     };
-    const { outW, outH } = cropJob;
+    const { type, outW, outH } = cropJob;
     setCropJob(null);
-    runPngRender(region, outW, outH, '选区');
+    void runImageRender(type, region, outW, outH, '选区');
   };
 
   const handleCropCancel = () => setCropJob(null);
@@ -1372,7 +1389,6 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           edges={viewModel.edges}
           selectedIds={[]}
           onSelect={() => {}}
-          onZrReady={handleZrReady}
           onZoomChange={handleZoomChange}
           onPanChange={handlePanChange}
           onSizeChange={handleSizeChange}
@@ -1510,7 +1526,6 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           onDoubleClick={handleDoubleClick}
           onNavigatePage={handleNavigatePage}
           onContextMenu={handleContextMenu}
-          onZrReady={handleZrReady}
           onZoomChange={handleZoomChange}
           onPanChange={handlePanChange}
           onSizeChange={handleSizeChange}
@@ -1523,7 +1538,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           background="transparent"
           zIndex={2}
         />
-        {/* PNG 裁剪框（导出范围选择；覆盖画布之上，修图软件式交互） */}
+        {/* 图片导出裁剪框（导出范围选择；覆盖画布之上，修图软件式交互） */}
         {cropJob && canvasSize.width > 0 && canvasSize.height > 0 && (
           <CropOverlay
             key={cropJob.id}
@@ -1541,8 +1556,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
             onCancel={handleCropCancel}
           />
         )}
-        {/* PNG 离屏导出忙碌提示 */}
-        {pngBusy && (
+        {/* 图片离屏导出：忙碌（PNG/SVG 同步瞬时不展示；GIF 逐帧带进度）/ 失败提示 */}
+        {(imgBusy || imgError) && (
           <div
             style={{
               position: 'absolute',
@@ -1551,20 +1566,53 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              pointerEvents: 'none',
+              pointerEvents: imgError ? 'auto' : 'none',
             }}
           >
             <div
               style={{
-                background: 'rgba(15,23,42,0.85)',
+                background: imgError ? 'rgba(127,29,29,0.95)' : 'rgba(15,23,42,0.85)',
                 color: '#fff',
                 borderRadius: 10,
-                padding: '10px 20px',
+                padding: '12px 20px',
                 fontSize: 13,
                 fontFamily: 'var(--lsd-font-sans, sans-serif)',
+                maxWidth: 480,
+                lineHeight: 1.5,
+                minWidth: 160,
               }}
+              onClick={imgError ? () => setImgError(null) : undefined}
             >
-              正在导出 PNG…
+              {imgError ? (
+                <>
+                  导出失败：{imgError}
+                  <div style={{ marginTop: 6, fontSize: 12, opacity: 0.8 }}>点击此提示关闭</div>
+                </>
+              ) : (
+                <>
+                  <div>正在导出 {cropJob ? cropJob.type.toUpperCase() : '图片'}…</div>
+                  {imgProgress > 0 && imgProgress < 100 && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        height: 4,
+                        borderRadius: 2,
+                        background: 'rgba(255,255,255,0.25)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: '100%',
+                          width: `${imgProgress}%`,
+                          background: '#fff',
+                          transition: 'width 0.12s ease',
+                        }}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
         )}
@@ -1730,14 +1778,13 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         onClose={() => setExportPanelOpen(false)}
         onPick={handleExportPick}
       />
-      {/* 导出分辨率弹窗 */}
+      {/* 导出分辨率弹窗（PNG/SVG/GIF 统一配置交互） */}
       <ExportModal
         open={exportType !== null}
         type={exportType ?? 'png'}
-        zr={zr}
         docTitle={docTitle}
         bounds={contentBounds}
-        onPngPick={handlePngPick}
+        onPick={handleImagePick}
         onClose={() => setExportType(null)}
       />
     </div>
