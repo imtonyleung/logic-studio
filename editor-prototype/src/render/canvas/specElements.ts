@@ -51,8 +51,8 @@ export function createShapeFromSpec(spec: any): zrender.Element | null {
         shape: { points: spec.points },
         style: {
           fill: spec.fill ?? 'transparent',
-          stroke: spec.stroke ?? 'none',
-          lineWidth: spec.lineWidth ?? 1,
+          stroke: spec.stroke ?? '#475569',
+          lineWidth: spec.lineWidth ?? 1.5,
           opacity: spec.opacity ?? 1,
         },
       });

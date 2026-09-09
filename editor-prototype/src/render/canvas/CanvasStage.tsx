@@ -104,6 +104,10 @@ export const CanvasStage = forwardRef(function CanvasStage({
   /** 最新 props 供一次性绑定的 zr 事件读取（避免闭包过期） */
   const propsRef = useRef({ readOnly, gridSize, onSelect, onMoveCommit });
   propsRef.current = { readOnly, gridSize, onSelect, onMoveCommit };
+  /** 拖拽刚刚结束标志位，防止拖动释放时的紧随 click 事件误触发点击选中/取消 */
+  const dragJustEndedRef = useRef(false);
+  /** 刚刚在 mouseup 阶段完成单选的节点 ID，防止紧随其后的 zr.on('click') 因图元重建误判定为空白取消选中 */
+  const lastClickedNodeIdRef = useRef<string | null>(null);
   /** 节点拖拽状态（v5 脏矩形增量：drift 平移节点元素 + setShape 重路由相连边，零重建） */
   const dragRef = useRef<null | {
     nodeId: string;
@@ -233,6 +237,26 @@ export const CanvasStage = forwardRef(function CanvasStage({
         pushElLocal(nodeElsRef.current, node.id, labelEl);
       }
     }
+    // 为多边形（菱形 decision / 梯形等）提供透明外接盒容差命中层，避免点击棱角外侧判定为点击空白
+    const isPolygonOrPath = draw.shapes.some((s) => s.kind === 'polygon' || s.kind === 'path');
+    if (isPolygonOrPath) {
+      const hitBox = new zrender.Rect({
+        shape: {
+          x: node.position.x,
+          y: node.position.y,
+          width: node.width ?? 120,
+          height: node.height ?? 60,
+        },
+        style: {
+          fill: 'transparent',
+          stroke: 'none',
+        },
+      });
+      (hitBox as any).attr('cursor', draggable ? 'grab' : 'pointer');
+      (hitBox as { __lsdNodeId?: string }).__lsdNodeId = node.id;
+      zrIns.add(hitBox);
+      pushElLocal(nodeElsRef.current, node.id, hitBox);
+    }
     // 折叠/展开指示器
     const hasChildren = node.data?.children && node.data.children.length > 0;
     if ((node.type === 'predefinedProcess' || hasChildren) && node.data) {
@@ -269,17 +293,13 @@ export const CanvasStage = forwardRef(function CanvasStage({
     nodeElsRef.current.clear();
     edgeElsRef.current.clear();
     const nodeById = new Map<string, ViewNode>(currentNodes.map((n) => [n.id, n]));
-    // 先边后节点（zone 垫底绘制、普通节点在上、边在节点下方）
+    // 先边后节点（容器类 zone / boundary 垫底绘制、普通实体节点在上、边在节点下方）
     for (const edge of currentEdges) mountEdge(edge, nodeById);
-    const zoneNodes = currentNodes.filter((n) => n.type === 'zone');
-    const regularNodes = currentNodes.filter((n) => n.type !== 'zone');
-    for (const node of [...zoneNodes, ...regularNodes]) mountNode(node);
-    // useDirtyRect 脏矩形与"全量重建（clear+逐个 add）"不兼容：重建后靠新旧 displayList 增量对比
-    // 判定重绘，新元素与上次引用对不上会被漏画（表现为"第一个能显示、后续添加的显示不出来"）。
-    // 因此全量重建结束必须强制一次同步整屏重绘（paintAll 会重置脏矩形状态），拖拽增量路径不受影响。
-    const painter = (zr as any).painter;
-    if (painter && typeof painter.refresh === 'function') painter.refresh({ paintAll: true });
-    else zr.refresh();
+    const containerNodes = currentNodes.filter((n) => n.type === 'zone' || n.type === 'boundary');
+    const regularNodes = currentNodes.filter((n) => n.type !== 'zone' && n.type !== 'boundary');
+    for (const node of [...containerNodes, ...regularNodes]) mountNode(node);
+    // 采用同步即时全量重绘，杜绝脏矩形对比机制造成的漏画与“时有时无/不可见”缺陷
+    zr.refreshImmediately();
   };
 
   /** 命中元素沿 parent 链向上找所属节点（子流程 Group 的内部子图元 → Group 上的 __lsdNodeId） */
@@ -329,12 +349,11 @@ export const CanvasStage = forwardRef(function CanvasStage({
     // 跨页导航图标锚在源节点，随源节点 drift 平移，无需处理
   };
 
-  /** 拖拽中强制画布按脏矩形同步增量重绘（绕开 zrender 异步 refresh 的不确定性） */
+  /** 拖拽中强制画布同步重绘 */
   const incrementalRefresh = () => {
     const zrIns = zrRef.current;
     if (!zrIns) return;
-    const painter = (zrIns as any).painter;
-    if (painter && typeof painter.refresh === 'function') painter.refresh();
+    zrIns.refreshImmediately();
   };
 
   // ── 初始化 zrender ──────────────────────────────────────────────────────
@@ -342,9 +361,8 @@ export const CanvasStage = forwardRef(function CanvasStage({
     const container = containerRef.current;
     if (!container) return;
 
-    // useDirtyRect：开启 zrender 脏矩形增量刷新——拖拽等高频小改动只重绘变化区域，
-    // 避免整层 clear+全量重绘（v1/v4 卡顿/闪烁的根源；多人/大图场景资源消耗最小）
-    const zr = zrender.init(container, { useDirtyRect: true });
+    // 采用标准渲染，关闭脏矩形裁剪，保证所有形状图元绘制绝对可靠、零漏画、永不消失
+    const zr = zrender.init(container);
     zrRef.current = zr;
 
     // 通知外部 zr 实例已就绪（用于 PNG 导出等）
@@ -363,18 +381,26 @@ export const CanvasStage = forwardRef(function CanvasStage({
 
     renderAll();
 
-    // 边/节点点击（先按 __lsdNodeId 判定节点，未命中再回退 _id → 边选中，否则空白取消选中）
+    // 边/节点点击（单一事实来源：统一由 click 事件处理空白取消；节点选中由 mouseup 与 click 双保险）
     zr.on('click', (e: any) => {
-      const nodeId = resolveNodeId(e?.target);
-      if (nodeId) {
-        onSelect(nodeId);
+      if (dragJustEndedRef.current) {
+        dragJustEndedRef.current = false;
+        return;
+      }
+      if (lastClickedNodeIdRef.current) {
+        lastClickedNodeIdRef.current = null;
+        return;
+      }
+      const nid = resolveNodeId(e?.target);
+      if (nid) {
+        propsRef.current.onSelect?.(nid);
         return;
       }
       const targetId = (e.target as any)?._id || (e.target as any)?.attr('id');
       if (targetId) {
-        onSelect(targetId);
+        propsRef.current.onSelect?.(targetId);
       } else {
-        onSelect(null);
+        propsRef.current.onSelect?.(null);
       }
     });
 
@@ -393,6 +419,7 @@ export const CanvasStage = forwardRef(function CanvasStage({
         if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
         d.moved = true;
       }
+      ev.preventDefault?.();
       if (dx === d.lastDx && dy === d.lastDy) return;
       const incX = dx - d.lastDx;
       const incY = dy - d.lastDy;
@@ -421,11 +448,14 @@ export const CanvasStage = forwardRef(function CanvasStage({
       dragRef.current = null;
       if (!d) return;
       const nodeId = d.nodeId;
-      // 单击（未越阈值）：仅选中，不产生位移/历史（React 重建会把节点留在原位）
+      // 单击（未越阈值）：无位移，立即派发单选；同时打标保护，防止随后原生的 click 事件误判定为空白取消
       if (!d.moved) {
+        lastClickedNodeIdRef.current = nodeId;
         propsRef.current.onSelect?.(nodeId);
         return;
       }
+      // 真实发生了拖拽位移：打标防止随后浏览器派发的 click 事件误触发选择/取消
+      dragJustEndedRef.current = true;
       // 最终坐标对齐网格（提交吸附值；画布元素同步吸附消除释放跳变）
       const gs = propsRef.current.gridSize > 0 ? propsRef.current.gridSize : 0;
       const fx = gs > 0 ? Math.round((d.origX + d.lastDx) / gs) * gs : d.origX + d.lastDx;
@@ -473,7 +503,7 @@ export const CanvasStage = forwardRef(function CanvasStage({
       document.addEventListener('mouseup', endDrag);
       // 兜底：鼠标拖出窗口（在浏览器外松开）时结束拖拽
       window.addEventListener('blur', endDrag);
-      native.preventDefault?.();
+      // 注意：切勿在此调用 native.preventDefault()，否则浏览器会取消随后的原生 click 事件派发，导致 zr.on('click') 无法触发节点选中
     };
     zr.on('mousedown', onZrMouseDown);
 

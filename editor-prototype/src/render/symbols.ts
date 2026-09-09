@@ -126,7 +126,20 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
     defaultWidth: 100,
     defaultHeight: 60,
   }),
-  def('boundary', 'rect', { radiusRatio: 0.15, defaultWidth: 220, defaultHeight: 160 }),
+  def('boundary', 'rect', {
+    radiusRatio: 0.12,
+    defaultWidth: 220,
+    defaultHeight: 160,
+    labelPosition: 'top',
+    defaultStyle: {
+      fillColor: 'rgba(100, 116, 139, 0.05)',
+      strokeColor: '#64748b',
+      strokeDashArray: '4,4',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      textAlign: 'left',
+    },
+  }),
   def('selfContainedSystem', 'rect', { radiusRatio: 0.3, defaultWidth: 160, defaultHeight: 90 }),
   def('externalEntity', 'rect', { defaultWidth: 160, defaultHeight: 70 }),
   def('page', 'rect', { defaultWidth: 160, defaultHeight: 110 }),
@@ -311,23 +324,48 @@ function fmtNum(v: number): string {
 export function scalePathData(d: string, sx: number, sy: number): string {
   const tokens = d.match(/[a-zA-Z]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? [];
   let cmd = '';
-  let isX = true;
+  let paramIndex = 0;
   const out: string[] = [];
+
   for (const t of tokens) {
     if (/[a-zA-Z]/.test(t)) {
-      cmd = t.toUpperCase();
-      isX = true;
+      cmd = t;
+      paramIndex = 0;
       out.push(t);
       continue;
     }
+
     const v = parseFloat(t);
-    if (cmd === 'H') {
+    const upperCmd = cmd.toUpperCase();
+
+    if (upperCmd === 'H') {
       out.push(fmtNum(v * sx));
-    } else if (cmd === 'V') {
+      paramIndex++;
+    } else if (upperCmd === 'V') {
       out.push(fmtNum(v * sy));
+      paramIndex++;
+    } else if (upperCmd === 'A') {
+      // SVG A 命令 7 参数循环: rx, ry, rotation, large-arc, sweep, x, y
+      const mod = paramIndex % 7;
+      if (mod === 0) {
+        out.push(fmtNum(v * sx)); // rx
+      } else if (mod === 1) {
+        out.push(fmtNum(v * sy)); // ry
+      } else if (mod === 2) {
+        out.push(fmtNum(v));      // rotation 角度保持原样
+      } else if (mod === 3 || mod === 4) {
+        out.push(String(Math.round(v))); // 标志位必须为整数 0 或 1，绝不可乘以比例变小数
+      } else if (mod === 5) {
+        out.push(fmtNum(v * sx)); // x
+      } else if (mod === 6) {
+        out.push(fmtNum(v * sy)); // y
+      }
+      paramIndex++;
     } else {
-      out.push(isX ? fmtNum(v * sx) : fmtNum(v * sy));
-      isX = !isX;
+      // M, L, C, S, Q, T 等成对坐标：偶数索引为 x，奇数索引为 y
+      const isX = paramIndex % 2 === 0;
+      out.push(fmtNum(isX ? v * sx : v * sy));
+      paramIndex++;
     }
   }
   return out.join(' ');

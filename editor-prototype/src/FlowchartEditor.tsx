@@ -30,7 +30,7 @@ import type { Lane, Page, Phase, NodeType, Layer, LsdDocument } from './model/ty
 import type { ViewNode, ViewEdge } from './bridge/to-view';
 import { CommandHistory } from './commands/history';
 import type { Command } from './commands';
-import { AddNodeCommand, AddEdgeCommand, RemoveEdgeCommand, RemoveNodeCommand, UpdateNodeCommand, UpdateNodeStyleCommand } from './commands';
+import { AddNodeCommand, AddEdgeCommand, RemoveEdgeCommand, RemoveNodeCommand, UpdateNodeCommand, UpdateNodeStyleCommand, createEdge } from './commands';
 import { AlignCommand, DistributeCommand, FormatBrushCommand, UpdateEdgeCommand, LayoutCommand, UpdatePageCommand } from './commands';
 import { CreateSubflowCommand } from './commands/subflow-commands';
 import type { AlignDirection, DistributeDirection } from './commands';
@@ -271,6 +271,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   graphRef.current = graph;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  /** 记录上一次向外派发的 graph 引用，防止父组件更新回流时误将当前画布重置清空 */
+  const lastEmittedGraphRef = useRef<any>(null);
   /** 活动页面 ID（2.4.1 多页导航） */
   const [activePageId, setActivePageId] = useState<string>('');
   /** 面包屑导航栈（[根页, …, 当前页]） */
@@ -296,10 +298,17 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
 
   // 初始化命令历史：注册全部页面，订阅变更统一驱动 viewModel 与 onChange
   useEffect(() => {
+    // 1. 如果传入的 graph 是自身上一次发出的对象，属于正常数据回流，绝对不 reset 画布
+    if (graph && graph === lastEmittedGraphRef.current) {
+      return;
+    }
     const pages = extractPages(graph);
     if (historyRef.current) {
-      // 外部整体替换文档（如加载新文件）→ reset 历史并切换活动页
-      if (pages.length > 0 && pages[0] !== historyRef.current.currentPage) {
+      // 2. 仅当文档页面真正被外部完全替换（例如加载新文件且页面ID不同）时才允许 reset
+      const isNewDoc =
+        pages.length > 0 &&
+        !historyRef.current.getAllPages().some((p) => p.id === pages[0]!.id);
+      if (isNewDoc) {
         historyRef.current.reset(pages[0]!);
         for (let i = 1; i < pages.length; i++) historyRef.current.registerPage(pages[i]!);
         setActivePageId(pages[0]!.id);
@@ -332,7 +341,9 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           setPageStack([...pageStackRef.current, { id: current.id, name: current.name }]);
         }
       }
-      onChangeRef.current?.(rebuildGraph(graphRef.current, history.getAllPages()));
+      const nextGraph = rebuildGraph(graphRef.current, history.getAllPages());
+      lastEmittedGraphRef.current = nextGraph;
+      onChangeRef.current?.(nextGraph);
     });
     historyRef.current = history;
     setActivePageId(pages[0]!.id);
@@ -363,7 +374,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     setSelectedType(type);
   }, []);
 
-  /** 从左侧栏添加形状到画布中心 */
+  /** 从左侧栏添加形状到当前视口中心 */
   const handleAddShape = useCallback((type: string) => {
     const history = historyRef.current;
     if (!history) {
@@ -374,22 +385,27 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     if (readOnly) return;
     try {
       const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      const canvasCenter = { x: 400, y: 300 };
-      // B6/C7：zone 容器与网络素材（firewall/router/server…）按其 SymbolDef 默认添加，
-      // 否则退化为 120×60 空白矩形；默认样式含语义色卡片底。
+      // 自适应当前视口：依据当前画布尺寸与平移缩放计算当前可视区域中心点
+      const screenW = canvasSize.width > 0 ? canvasSize.width : 800;
+      const screenH = canvasSize.height > 0 ? canvasSize.height : 600;
+      const canvasCenter = logicalFromScreen(screenW / 2, screenH / 2, zoom, originX, originY);
+
       const def = symbolDefForType(type);
-      const useDefDefaults = (type === 'zone' || !!def.iconSvg) && !!def;
+      const nodeW = def.defaultWidth || 120;
+      const nodeH = def.defaultHeight || 60;
+      const defaultStyle = def.defaultStyle ? { ...def.defaultStyle } : {};
+
       history.execute(
         new AddNodeCommand(
           {
             id,
             type: type as any,
-            x: canvasCenter.x - (useDefDefaults ? def.defaultWidth : 120) / 2,
-            y: canvasCenter.y - (useDefDefaults ? def.defaultHeight : 60) / 2,
-            width: useDefDefaults ? def.defaultWidth : 120,
-            height: useDefDefaults ? def.defaultHeight : 60,
+            x: canvasCenter.x - nodeW / 2,
+            y: canvasCenter.y - nodeH / 2,
+            width: nodeW,
+            height: nodeH,
             label: '',
-            style: useDefDefaults ? { ...def.defaultStyle } : {},
+            style: defaultStyle,
           },
           `添加 ${type}`,
         ),
@@ -400,7 +416,86 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       console.error('添加形状失败:', err);
       setImgError(`添加形状失败：${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [readOnly]);
+  }, [readOnly, canvasSize, zoom, originX, originY]);
+
+  /** 从左侧连线库点击放置连线到画布中心 */
+  const handleAddConnector = useCallback((connectorType: string) => {
+    const history = historyRef.current;
+    if (!history) return;
+    if (readOnly) return;
+    try {
+      const screenW = canvasSize.width > 0 ? canvasSize.width : 800;
+      const screenH = canvasSize.height > 0 ? canvasSize.height : 600;
+      const center = logicalFromScreen(screenW / 2, screenH / 2, zoom, originX, originY);
+
+      // 解析连线类型与箭头属性
+      let lineType: 'straight' | 'orthogonal' | 'bezier' = 'orthogonal';
+      let arrowhead: 'none' | 'classic' | 'block' | 'triangle' | 'diamond' | 'circle' = 'classic';
+      let dashArray: string | undefined = undefined;
+
+      if (connectorType === 'straight') lineType = 'straight';
+      else if (connectorType === 'bezier') lineType = 'bezier';
+      else if (connectorType === 'dashed') { lineType = 'straight'; dashArray = '5,5'; }
+      else if (connectorType === 'dotted') { lineType = 'straight'; dashArray = '2,2'; }
+      else if (connectorType === 'dashdot') { lineType = 'straight'; dashArray = '6,2,2,2'; }
+      else if (connectorType === 'block') arrowhead = 'block';
+      else if (connectorType === 'circle') arrowhead = 'circle';
+      else if (connectorType === 'diamond') arrowhead = 'diamond';
+      else if (connectorType === 'line') arrowhead = 'none';
+
+      const id1 = `n_${Date.now()}_start`;
+      const id2 = `n_${Date.now()}_end`;
+      const edgeId = `e_${Date.now()}`;
+
+      history.execute(
+        new AddNodeCommand({
+          id: id1,
+          type: 'process',
+          x: center.x - 140,
+          y: center.y - 25,
+          width: 90,
+          height: 50,
+          label: '起点',
+          style: {},
+        }, '添加起点节点')
+      );
+
+      history.execute(
+        new AddNodeCommand({
+          id: id2,
+          type: 'process',
+          x: center.x + 50,
+          y: center.y - 25,
+          width: 90,
+          height: 50,
+          label: '终点',
+          style: {},
+        }, '添加终点节点')
+      );
+
+      history.execute(
+        new AddEdgeCommand(
+          createEdge({
+            id: edgeId,
+            from: id1,
+            to: id2,
+            lineType,
+            style: {
+              arrowhead,
+              ...(dashArray ? { dashArray } : {}),
+            },
+          }),
+          `添加 ${connectorType} 连线`,
+        )
+      );
+
+      setSelectedIds([edgeId]);
+      setSelectedType(connectorType);
+    } catch (err) {
+      console.error('添加连线失败:', err);
+      setImgError(`添加连线失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [readOnly, canvasSize, zoom, originX, originY]);
 
   /** 左侧栏形状拖入画布区：声明可接收（否则 onDrop 不触发，浏览器显示禁止光标） */
   const handleCanvasDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
@@ -435,11 +530,11 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       const rect = e.currentTarget.getBoundingClientRect();
       // 容器内坐标 → 逻辑坐标（与 Ruler/Grid/裁剪同一映射 screen=(logical+origin)·zoom）
       const pt = logicalFromScreen(e.clientX - rect.left, e.clientY - rect.top, zoom, originX, originY);
-      // B6/C7：zone 与网络素材沿用其 SymbolDef 默认尺寸/样式，否则 120×60
+      // 统一沿用 SymbolDef 的规范默认尺寸与默认样式，避免非矩形/时序图生命线等被错误压扁为 120x60
       const def = symbolDefForType(type);
-      const useDefDefaults = (type === 'zone' || !!def.iconSvg) && !!def;
-      const w = useDefDefaults ? def.defaultWidth : 120;
-      const h = useDefDefaults ? def.defaultHeight : 60;
+      const w = def.defaultWidth || 120;
+      const h = def.defaultHeight || 60;
+      const defaultStyle = def.defaultStyle ? { ...def.defaultStyle } : {};
       const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
       history.execute(
         new AddNodeCommand(
@@ -451,7 +546,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
             width: w,
             height: h,
             label: '',
-            style: useDefDefaults ? { ...def.defaultStyle } : {},
+            style: defaultStyle,
           },
           `添加 ${type}`,
         ),
@@ -1537,6 +1632,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         {!leftPanelCollapsed && (
           <ShapePanel
             onAddShape={handleAddShape}
+            onAddConnector={handleAddConnector}
             currentType={selectedIds.length === 1 ? viewModel.nodes.find(n => n.id === selectedIds[0])?.type ?? null : null}
             onSelectType={handleSelectType}
             width={leftPanelWidth}
@@ -1547,7 +1643,10 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         {leftPanelCollapsed && (
           <div style={{ width: 36, flexShrink: 0, position: 'relative' }}>
             <button
-              onClick={() => setLeftPanelCollapsed(false)}
+              onClick={() => {
+                setLeftPanelCollapsed(false);
+                setLeftPanelWidth(260);
+              }}
               style={{
                 position: 'absolute',
                 right: 0,

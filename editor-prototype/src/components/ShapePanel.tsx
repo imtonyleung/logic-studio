@@ -3,6 +3,8 @@ import { SYMBOL_DEFS } from '../render/symbols';
 
 interface Props {
   onAddShape: (type: string) => void;
+  /** 点击连线库条目放置连线到画布 */
+  onAddConnector?: (type: string) => void;
   currentType: string | null;
   onSelectType: (type: string) => void;
   /** 左侧栏宽度（px），由父组件通过拖拽控制 */
@@ -56,6 +58,7 @@ export function clickBehavior(library: 'shape' | 'connector'): 'add' | 'activate
 
 export function ShapePanel({
   onAddShape,
+  onAddConnector,
   currentType,
   onSelectType,
   width = 260,
@@ -303,8 +306,11 @@ export function ShapePanel({
             }}
             onClick={() => {
               onSelectType(def.type);
-              // 连线库条目只激活连线样式，绝不当作节点添加（防退化成 120×60 空白矩形）
-              if (clickBehavior(activeLibrary) === 'add') onAddShape(def.type);
+              if (activeLibrary === 'shape') {
+                onAddShape(def.type);
+              } else {
+                onAddConnector?.(def.type);
+              }
             }}
           >
             <div style={{ width: 42, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -316,7 +322,7 @@ export function ShapePanel({
           </div>
         ))}
         {filteredDefs.length === 0 && (
-          <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '20px 0', color: 'var(--lsd-text-muted)', fontSize: 12 }}>
+          <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px 0', minHeight: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--lsd-text-muted)', fontSize: 12 }}>
             未找到匹配的形状
           </div>
         )}
