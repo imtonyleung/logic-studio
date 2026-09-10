@@ -49,6 +49,9 @@ function shapeToSVG(s: ShapeSpec): string {
     }
 
     case 'polyline': {
+      if ((s as any).d) {
+        return `<path d="${(s as any).d}"${common} fill="none"/>`;
+      }
       const pts = (s as any).points as [number, number][];
       const pointStr = pts.map(([px, py]) => `${px},${py}`).join(' ');
       return `<polyline points="${pointStr}"${common} fill="none"/>`;
@@ -64,7 +67,8 @@ function shapeToSVG(s: ShapeSpec): string {
       const sx = s as any;
       const text = sx.text || '';
       const fontSize = sx.fontSize || 12;
-      const anchor = sx.anchor || 'middle';
+      const align = sx.align ?? 'center';
+      const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : (sx.anchor || 'middle');
       const baseLine = sx.baseline || 'middle';
       const lines = sx.lines ?? (text.includes('\n') ? text.split('\n') : [text]);
       const lineHeight = fontSize * 1.3;

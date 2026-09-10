@@ -207,7 +207,29 @@ export type NodeType =
   | 'switch'
   | 'server'
   | 'laptop'
-  | 'phone';
+  | 'phone'
+  // 现代架构与技术语义印章（Semantic Sigil 标准，绑定 --lsd-sem-* 语义色）
+  | 'svc_frontend'
+  | 'svc_backend'
+  | 'svc_database'
+  | 'svc_cloud'
+  | 'svc_security'
+  | 'svc_message'
+  | 'svc_external'
+  // 流程图连接符（ISO 5807 标准）
+  | 'connector'
+  | 'offPageConnector'
+  // UML 2.5 时序图标准图元
+  | 'lifeline'
+  | 'activation'
+  | 'combinedFragment'
+  | 'destruction'
+  // UML 2.5 状态机图标准图元
+  | 'initial'
+  | 'final'
+  | 'choice'
+  | 'forkJoin'
+  | 'compositeState';
 
 export interface Node {
   /** 节点唯一 ID，前缀 n_ */

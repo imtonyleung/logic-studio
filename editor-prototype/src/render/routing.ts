@@ -46,6 +46,81 @@ function dedupePoints(points: [number, number][]): [number, number][] {
   );
 }
 
+/**
+ * 同侧多端口自动分散展开算法（借鉴 archify Automatic Port Spread 理念）：
+ * 同一节点同一侧（如右侧）有多个连接端点接入时，在 16px 边角留白区间内对称均匀分散，
+ * 杜绝多条连线扎在中心同一点导致的线头和箭头重叠。
+ */
+export function getPortSpread(
+  node: ViewNode,
+  side: PortSide,
+  indexOnSide: number = 0,
+  totalOnSide: number = 1,
+  cornerGutter: number = 16,
+): { x: number; y: number } {
+  const { position: { x, y }, width, height } = node;
+  const w = width ?? 140;
+  const h = height ?? 60;
+
+  if (totalOnSide <= 1) {
+    return getPort(node, side);
+  }
+
+  // 均匀展开因子 factor ∈ (0, 1)
+  const factor = (indexOnSide + 1) / (totalOnSide + 1);
+
+  switch (side) {
+    case 'top': {
+      const available = Math.max(0, w - cornerGutter * 2);
+      return { x: x + cornerGutter + available * factor, y };
+    }
+    case 'bottom': {
+      const available = Math.max(0, w - cornerGutter * 2);
+      return { x: x + cornerGutter + available * factor, y: y + h };
+    }
+    case 'left': {
+      const available = Math.max(0, h - cornerGutter * 2);
+      return { x, y: y + cornerGutter + available * factor };
+    }
+    case 'right': {
+      const available = Math.max(0, h - cornerGutter * 2);
+      return { x: x + w, y: y + cornerGutter + available * factor };
+    }
+  }
+}
+
+/**
+ * 折线二次贝塞尔切圆角路径生成（直接移植 archify roundedPath 算法）：
+ * 在折线每个转折拐点前后截取切点，生成二次贝塞尔平滑圆角 Q 路径，
+ * 消除机械生硬的 90° 死折，呈现类似精密电路板与地铁线路图般的优雅圆角走线。
+ */
+export function roundedPath(points: [number, number][], radius: number = 6): string {
+  if (points.length < 3 || radius <= 0) {
+    return points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${x} ${y}`).join(' ');
+  }
+
+  const commands = [`M ${points[0]![0]} ${points[0]![1]}`];
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const [px, py] = points[i - 1]!;
+    const [cx, cy] = points[i]!;
+    const [nx, ny] = points[i + 1]!;
+    const prevLen = Math.hypot(cx - px, cy - py);
+    const nextLen = Math.hypot(nx - cx, ny - cy);
+    const r = Math.min(radius, prevLen / 2, nextLen / 2);
+    if (r < 1) {
+      commands.push(`L ${cx} ${cy}`);
+      continue;
+    }
+    const before = [cx - ((cx - px) / prevLen) * r, cy - ((cy - py) / prevLen) * r];
+    const after = [cx + ((nx - cx) / nextLen) * r, cy + ((ny - cy) / nextLen) * r];
+    commands.push(`L ${before[0]} ${before[1]}`);
+    commands.push(`Q ${cx} ${cy} ${after[0]} ${after[1]}`);
+  }
+  const [endX, endY] = points[points.length - 1]!;
+  commands.push(`L ${endX} ${endY}`);
+  return commands.join(' ');
+}
+
 /** 正交路由（坐标级）：返回直角折线路径点。传入 obstacles 时自动避障绕行 */
 export function routeOrthogonalPoints(
   from: [number, number],

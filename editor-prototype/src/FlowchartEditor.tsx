@@ -291,8 +291,8 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   /** 右侧栏折叠状态 */
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
-  /** 左侧栏宽度（px），默认 260 */
-  const [leftPanelWidth, setLeftPanelWidth] = useState(260);
+  /** 左侧栏宽度（px），默认 168（双列紧凑布局） */
+  const [leftPanelWidth, setLeftPanelWidth] = useState(168);
   /** 右侧栏宽度（px），默认 220 */
   const [rightPanelWidth, setRightPanelWidth] = useState(220);
 
@@ -1628,7 +1628,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       }}>
         {/* 画布 + 左侧栏 + 右侧栏行（always rendered） */}
         <div style={{ flex: 1, position: 'relative', minHeight: 0, display: 'flex', flexDirection: 'row' }}>
-        {/* 左侧栏：形状库（260px 默认宽度，可拖拽调整） */}
+        {/* 左侧栏：形状库（168px 双列紧凑宽度，最大化释放画布） */}
         {!leftPanelCollapsed && (
           <ShapePanel
             onAddShape={handleAddShape}
@@ -1645,7 +1645,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
             <button
               onClick={() => {
                 setLeftPanelCollapsed(false);
-                setLeftPanelWidth(260);
+                setLeftPanelWidth(168);
               }}
               style={{
                 position: 'absolute',

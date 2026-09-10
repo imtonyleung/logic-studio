@@ -76,6 +76,10 @@ const KNOWN_NODE_TYPES = new Set<NodeType>([
   'entity', 'relationship', 'useCase', 'activity', 'state', 'message', 'lifeseline',
   'selfContainedSystem', 'externalEntity', 'zone',
   'internet', 'firewall', 'router', 'switch', 'server', 'laptop', 'phone',
+  'svc_frontend', 'svc_backend', 'svc_database', 'svc_cloud', 'svc_security', 'svc_message', 'svc_external',
+  'connector', 'offPageConnector',
+  'lifeline', 'activation', 'combinedFragment', 'destruction',
+  'initial', 'final', 'choice', 'forkJoin', 'compositeState',
 ]);
 
 /* ── 校验器 ───────────────────────────────────────────── */

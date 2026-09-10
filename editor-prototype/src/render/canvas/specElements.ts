@@ -58,6 +58,18 @@ export function createShapeFromSpec(spec: any): zrender.Element | null {
       });
     }
     case 'polyline': {
+      // 借鉴 archify roundedPath：如果携带平滑圆角贝塞尔路径，直接使用矢量 Path 渲染圆角走线
+      if (spec.d) {
+        const pathEl = zrender.path.createFromString(spec.d);
+        pathEl.setStyle({
+          stroke: spec.stroke ?? '#64748b',
+          lineWidth: spec.lineWidth ?? 2,
+          opacity: spec.opacity ?? 1,
+          fill: 'none',
+          ...(spec.dashArray ? { lineDash: spec.dashArray.split(',').map(Number) } : {}),
+        });
+        return pathEl;
+      }
       return new zrender.Polyline({
         shape: { points: spec.points },
         style: {

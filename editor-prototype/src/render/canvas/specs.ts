@@ -8,7 +8,7 @@ import type { ViewEdge, ViewNode } from '../../bridge/to-view';
 import type { Lane, LabelPosition, NodeStyle, Phase } from '../../model/types';
 import type { ArrowheadType, EdgeLineType } from '../../model/types';
 import { polygonPoints, scalePathData, scaledSvgPath, symbolDefForType } from '../symbols';
-import { getPort, routeBezierPoints, routeOrthogonalPoints } from '../routing';
+import { getPort, getPortSpread, roundedPath, routeBezierPoints, routeOrthogonalPoints } from '../routing';
 import type { PortSide } from '../routing';
 import { sampleBezier } from '../geometry';
 import type { MeasureFn } from './text-measure';
@@ -29,7 +29,7 @@ export type ShapeSpec =
   | ({ kind: 'rect'; x: number; y: number; width: number; height: number; r?: number } & StrokeSpec)
   | ({ kind: 'polygon'; points: [number, number][] } & StrokeSpec)
   | ({ kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number } & StrokeSpec)
-  | ({ kind: 'polyline'; points: [number, number][] } & StrokeSpec)
+  | ({ kind: 'polyline'; points: [number, number][]; d?: string } & StrokeSpec)
   | ({
       kind: 'path';
       /** 节点左上角（d 基于 0,0 基准，物化时平移） */
@@ -307,6 +307,39 @@ export function nodeToSpecs(
     });
   }
 
+  // 特化类型扩展：
+  // 1. UML 终止状态（牛眼）：外圆环 + 内嵌实心小黑球
+  if (node.type === 'final') {
+    shapes.push({
+      kind: 'ellipse',
+      cx: x + w / 2,
+      cy: y + h / 2,
+      rx: Math.max(3, w * 0.26),
+      ry: Math.max(3, h * 0.26),
+      fill: style.strokeColor || '#0f172a',
+      stroke: 'none',
+      lineWidth: 0,
+    });
+  }
+
+  // 2. UML 时序图生命线（lifeline）：顶部对象头矩形 + 向下贯穿垂直虚线
+  if (node.type === 'lifeline') {
+    const headH = 36;
+    // 替换第 0 个形状为顶部对象头矩形
+    shapes[0] = { kind: 'rect', x, y, width: w, height: headH, r: 4, ...shapeStyle };
+    // 垂下垂直时间轴虚线
+    shapes.push({
+      kind: 'polyline',
+      points: [
+        [x + w / 2, y + headH],
+        [x + w / 2, y + h],
+      ],
+      stroke: style.strokeColor || '#94a3b8',
+      lineWidth: 1.5,
+      dashArray: '6,4',
+    });
+  }
+
   const label = buildLabel(node, def.labelPosition, w, h, style, options);
   return { nodeId: node.id, shapes, label };
 }
@@ -440,8 +473,14 @@ function buildLabel(
     lines = [displayText];
   }
 
-  // 计算居中位置
+  // 计算文本锚点位置：水平锚点根据 style.textAlign 精确对齐（left 紧贴左边距，right 紧贴右边距，center 居中）
   let cx = x + w / 2;
+  if (style.textAlign === 'left') {
+    cx = x + padding;
+  } else if (style.textAlign === 'right') {
+    cx = x + w - padding;
+  }
+
   let cy = y + h / 2;
   let baseline: 'top' | 'middle' | 'bottom' = 'middle';
 
@@ -485,12 +524,24 @@ export interface Point {
   y: number;
 }
 
+/** 同侧多连线展开上下文（用于 Automatic Port Spread） */
+export interface PortSpreadContext {
+  srcIndex: number;
+  srcTotal: number;
+  tgtIndex: number;
+  tgtTotal: number;
+}
+
 function nodeCenter(node: ViewNode): Point {
   return { x: node.position.x + (node.width ?? 0) / 2, y: node.position.y + (node.height ?? 0) / 2 };
 }
 
 /** 从 source 端口/中心 到 target 端口/中心，支持三种布线 + 6 种箭头 + 动画标记 */
-export function edgeToSpecs(edge: ViewEdge, nodeById: Map<string, ViewNode>): EdgeDraw | null {
+export function edgeToSpecs(
+  edge: ViewEdge,
+  nodeById: Map<string, ViewNode>,
+  spreadCtx?: PortSpreadContext,
+): EdgeDraw | null {
   const source = nodeById.get(edge.source);
   const target = nodeById.get(edge.target);
   if (!source || !target) return null;
@@ -510,17 +561,28 @@ export function edgeToSpecs(edge: ViewEdge, nodeById: Map<string, ViewNode>): Ed
   // 兼容 fromPort/toPort（经 data.lsdFromPort/lsdToPort 透传）
   const srcSide = resolveSide(edge.sourceHandle ?? (edge.data?.lsdFromPort as string | undefined));
   const tgtSide = resolveSide(edge.targetHandle ?? (edge.data?.lsdToPort as string | undefined));
-  const s = srcSide ? getPort(source, srcSide) : nodeCenter(source);
-  const t = tgtSide ? getPort(target, tgtSide) : nodeCenter(target);
+
+  // 结合同侧多端口自动展开（Automatic Port Spread）：多线接入同侧时错开端口，避免扎堆重叠
+  const s = srcSide
+    ? (spreadCtx ? getPortSpread(source, srcSide, spreadCtx.srcIndex, spreadCtx.srcTotal) : getPort(source, srcSide))
+    : nodeCenter(source);
+  const t = tgtSide
+    ? (spreadCtx ? getPortSpread(target, tgtSide, spreadCtx.tgtIndex, spreadCtx.tgtTotal) : getPort(target, tgtSide))
+    : nodeCenter(target);
 
   // 路由（bezier 采样为多段折线逼近）
   let points: [number, number][];
+  let roundedD: string | undefined = undefined;
   if (lineType === 'orthogonal') {
     // 避障：其余节点作为障碍，绕开中间节点（根治 edge-node-intersect）
     const obstacles = Array.from(nodeById.values())
       .filter((n) => n.id !== source.id && n.id !== target.id)
       .map((n) => ({ x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 }));
     points = routeOrthogonalPoints([s.x, s.y], [t.x, t.y], { obstacles });
+    // 借鉴 archify roundedPath：生成带平滑圆角的二次贝塞尔路径供渲染层使用，同时保留 points 几何骨架
+    if (points.length >= 3) {
+      roundedD = roundedPath(points, 6);
+    }
   } else if (lineType === 'bezier') {
     points = sampleBezier(routeBezierPoints([s.x, s.y], [t.x, t.y]));
   } else {
@@ -531,6 +593,7 @@ export function edgeToSpecs(edge: ViewEdge, nodeById: Map<string, ViewNode>): Ed
     {
       kind: 'polyline',
       points,
+      d: roundedD,
       stroke,
       lineWidth,
       dashArray: animated ? '8,6' : crossPage ? '6,4' : dashArray,
@@ -660,9 +723,46 @@ export function pageToSpecs(nodes: ViewNode[], edges: ViewEdge[], lanes?: Lane[]
     }
   }
 
+  // 统计每条边的同侧连线索引与总量（Automatic Port Spread 自动分散避让）
+  const srcSideCount = new Map<string, number>();
+  const tgtSideCount = new Map<string, number>();
+
+  const edgeSides = edges.map((edge) => {
+    const srcSide = resolveSide(edge.sourceHandle ?? (edge.data?.lsdFromPort as string | undefined));
+    const tgtSide = resolveSide(edge.targetHandle ?? (edge.data?.lsdToPort as string | undefined));
+    const srcKey = srcSide ? `${edge.source}:${srcSide}` : '';
+    const tgtKey = tgtSide ? `${edge.target}:${tgtSide}` : '';
+    if (srcKey) srcSideCount.set(srcKey, (srcSideCount.get(srcKey) || 0) + 1);
+    if (tgtKey) tgtSideCount.set(tgtKey, (tgtSideCount.get(tgtKey) || 0) + 1);
+    return { srcKey, tgtKey };
+  });
+
+  const srcSideSeen = new Map<string, number>();
+  const tgtSideSeen = new Map<string, number>();
+
+  const spreadContexts: PortSpreadContext[] = edgeSides.map((item) => {
+    let srcIndex = 0;
+    let srcTotal = 1;
+    if (item.srcKey) {
+      srcIndex = srcSideSeen.get(item.srcKey) || 0;
+      srcSideSeen.set(item.srcKey, srcIndex + 1);
+      srcTotal = srcSideCount.get(item.srcKey) || 1;
+    }
+    let tgtIndex = 0;
+    let tgtTotal = 1;
+    if (item.tgtKey) {
+      tgtIndex = tgtSideSeen.get(item.tgtKey) || 0;
+      tgtSideSeen.set(item.tgtKey, tgtIndex + 1);
+      tgtTotal = tgtSideCount.get(item.tgtKey) || 1;
+    }
+    return { srcIndex, srcTotal, tgtIndex, tgtTotal };
+  });
+
   return {
     nodes: nodes.map((n) => nodeToSpecs(n)),
-    edges: edges.map((e) => edgeToSpecs(e, nodeById)).filter((e): e is EdgeDraw => e !== null),
+    edges: edges
+      .map((e, idx) => edgeToSpecs(e, nodeById, spreadContexts[idx]))
+      .filter((e): e is EdgeDraw => e !== null),
     lanes: laneSpecs,
     phases: phaseSpecs,
   };

@@ -79,45 +79,54 @@ function def(
 export const SYMBOL_DEFS: readonly SymbolDef[] = [
   // ── flowchart / ISO 5807 ──────────────────────────────────────────────
   def('rect', 'rect', { defaultWidth: 140, defaultHeight: 60 }),
-  def('process', 'rect', { radiusRatio: 0.3, defaultWidth: 140, defaultHeight: 60 }),
-  def('terminator', 'rect', { radiusRatio: 1, defaultWidth: 150, defaultHeight: 56 }),
+  def('process', 'rect', { radiusRatio: 0.2, defaultWidth: 140, defaultHeight: 60 }),
+  def('terminator', 'rect', { radiusRatio: 1, defaultWidth: 140, defaultHeight: 50 }),
   def('diamond', 'polygon', {
     points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
     defaultWidth: 120,
-    defaultHeight: 84,
+    defaultHeight: 76,
   }),
   def('decision', 'polygon', {
     points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
     defaultWidth: 120,
-    defaultHeight: 84,
+    defaultHeight: 76,
   }),
   def('data', 'polygon', {
     points: [[0.12, 0], [1, 0], [0.88, 1], [0, 1]],
     defaultWidth: 140,
-    defaultHeight: 64,
+    defaultHeight: 60,
   }),
   def('document', 'polygon', {
     points: [[0, 0], [1, 0], [1, 0.85], [0.5, 1], [0, 0.85]],
     defaultWidth: 140,
-    defaultHeight: 80,
+    defaultHeight: 64,
   }),
-  def('cylinder', 'rect', { radiusRatio: 0.5, defaultWidth: 110, defaultHeight: 120 }),
+  def('cylinder', 'rect', { radiusRatio: 0.5, defaultWidth: 120, defaultHeight: 80 }),
   def('database', 'ellipse', { defaultWidth: 120, defaultHeight: 80 }),
-  def('cloud', 'ellipse', { defaultWidth: 140, defaultHeight: 90 }),
+  def('cloud', 'ellipse', { defaultWidth: 140, defaultHeight: 80 }),
   def('hexagon', 'polygon', {
     points: [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]],
     defaultWidth: 140,
-    defaultHeight: 70,
+    defaultHeight: 60,
   }),
-  def('circle', 'ellipse', { defaultWidth: 100, defaultHeight: 100 }),
+  def('circle', 'ellipse', { defaultWidth: 60, defaultHeight: 60 }),
   def('manualOperation', 'polygon', {
     points: [[0, 0], [1, 0], [0.85, 1], [0.15, 1]],
     defaultWidth: 140,
-    defaultHeight: 64,
+    defaultHeight: 60,
   }),
   def('predefinedProcess', 'rect', { defaultWidth: 140, defaultHeight: 60 }),
-  def('card', 'rect', { defaultWidth: 140, defaultHeight: 80 }),
-  def('tape', 'rect', { defaultWidth: 140, defaultHeight: 80 }),
+  // ISO 5807 §3.3.1 页内连接符（圆形，36x36）
+  def('connector', 'ellipse', { defaultWidth: 36, defaultHeight: 36 }),
+  // ISO 5807 §3.3.2 离页/跨页连接符（五边形，40x44）
+  def('offPageConnector', 'polygon', {
+    points: [[0, 0], [1, 0], [1, 0.65], [0.5, 1], [0, 0.65]],
+    defaultWidth: 40,
+    defaultHeight: 44,
+  }),
+  // 兼容旧数据（工具栏不展示）
+  def('card', 'rect', { defaultWidth: 140, defaultHeight: 60 }),
+  def('tape', 'rect', { defaultWidth: 140, defaultHeight: 60 }),
 
   // ── structure / C4 + UML + ArchiMate ──────────────────────────────────
   def('entity', 'rect', { radiusRatio:0.2, defaultWidth: 160, defaultHeight: 64 }),
@@ -277,15 +286,174 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
     },
   }),
 
-  // ── sequence / UML ────────────────────────────────────────────────────
-  // actor 在 Canvas 大图模式用椭圆简化（精确人形由 SVG 节点实现）
-  def('actor', 'ellipse', { defaultWidth: 80, defaultHeight: 110 }),
+  // ── 现代架构与技术语义印章（借鉴 archify Semantic Sigil 纯线稿中立角色标准） ──
+  // 零商标争议、100% 合规。色彩严格绑定本项目的 UI 视觉规范 v1（LSD 设计 Token 体系）。
+  def('svc_frontend', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 140,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg: 'M16 20 H84 A8 8 0 0 1 92 28 V76 A8 8 0 0 1 84 84 H16 A8 8 0 0 1 8 76 V28 A8 8 0 0 1 16 20 Z M8 38 H92 M22 29 A3 3 0 1 1 21.9 29 M32 29 A3 3 0 1 1 31.9 29',
+    defaultStyle: {
+      fillColor: '#3e8c97',       // --lsd-sem-frontend
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('svc_backend', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 140,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg: 'M38 28 L18 50 L38 72 M62 28 L82 50 L62 72 M54 22 L46 78',
+    defaultStyle: {
+      fillColor: '#4e8e74',       // --lsd-sem-backend
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('svc_database', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 140,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg: 'M50 18 C30 18 20 23 20 28 C20 33 30 38 50 38 C70 38 80 33 80 28 C80 23 70 18 50 18 Z M20 28 V52 C20 57 30 62 50 62 C70 62 80 57 80 52 V28 M20 52 V76 C20 81 30 86 50 86 C70 86 80 81 80 76 V52',
+    defaultStyle: {
+      fillColor: '#6e68a8',       // --lsd-sem-database
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('svc_cloud', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 140,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg: 'M32 78 H74 A18 18 0 0 0 74 42 A24 24 0 0 0 30 46 A16 16 0 0 0 32 78 Z',
+    defaultStyle: {
+      fillColor: '#b08a3e',       // --lsd-sem-cloud
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('svc_security', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 140,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg: 'M50 16 L80 26 V48 C80 66 66 80 50 86 C34 80 20 66 20 48 V26 Z M36 50 L46 60 L66 40',
+    defaultStyle: {
+      fillColor: '#b05e76',       // --lsd-sem-security
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('svc_message', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 140,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg: 'M16 32 H84 M16 50 H84 M16 68 H84 M30 32 A4 4 0 1 1 29.9 32 M66 50 A4 4 0 1 1 65.9 50 M44 68 A4 4 0 1 1 43.9 68',
+    defaultStyle: {
+      fillColor: '#b06e45',       // --lsd-sem-message
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+  def('svc_external', 'rect', {
+    radiusRatio: 0.14,
+    defaultWidth: 140,
+    defaultHeight: 88,
+    labelPosition: 'bottom',
+    iconSvg: 'M20 34 H66 A4 4 0 0 1 70 38 V80 A4 4 0 0 1 66 84 H20 A4 4 0 0 1 16 80 V38 A4 4 0 0 1 20 34 Z M52 20 H80 V48 M78 22 L44 56',
+    defaultStyle: {
+      fillColor: '#5c6b7e',       // --lsd-sem-external
+      strokeColor: 'rgba(15, 23, 42, 0.18)',
+      strokeWidth: 1.5,
+      fontSize: 12,
+      fontColor: '#ffffff',
+    },
+  }),
+
+  // ── sequence / UML 2.5 ────────────────────────────────────────────────
+  // actor 外部参与者
+  def('actor', 'ellipse', { defaultWidth: 60, defaultHeight: 90 }),
+  // lifeline 对象生命线（带头部矩形与垂直时间轴）
+  def('lifeline', 'rect', { radiusRatio: 0.1, defaultWidth: 80, defaultHeight: 320 }),
+  // activation 激活条（执行规格，生命线上的细长矩形）
+  def('activation', 'rect', {
+    defaultWidth: 16,
+    defaultHeight: 80,
+    defaultStyle: { fillColor: '#ffffff', strokeColor: '#475569', strokeWidth: 1.5, fontSize: 10, textAlign: 'center' },
+  }),
+  // combinedFragment 组合片段（alt/loop/opt 容器）
+  def('combinedFragment', 'rect', {
+    radiusRatio: 0.04,
+    defaultWidth: 240,
+    defaultHeight: 160,
+    labelPosition: 'top',
+    defaultStyle: { fillColor: 'rgba(100, 116, 139, 0.04)', strokeColor: '#64748b', strokeWidth: 1.5, strokeDashArray: '4,3', fontSize: 12, textAlign: 'left' },
+  }),
+  // destruction 对象销毁符（生命线末端大黑叉）
+  def('destruction', 'polygon', {
+    points: [[0.1, 0.1], [0.5, 0.5], [0.9, 0.1], [1, 0.2], [0.6, 0.6], [1, 1], [0.9, 1.1], [0.5, 0.7], [0.1, 1.1], [0, 1], [0.4, 0.6], [0, 0.2]],
+    defaultWidth: 24,
+    defaultHeight: 24,
+    defaultStyle: { fillColor: '#0f172a', strokeColor: '#0f172a', strokeWidth: 1.5, fontSize: 10, textAlign: 'center' },
+  }),
+  // 兼容旧时序图类型
   def('message', 'rect', { radiusRatio: 0.2, defaultWidth: 120, defaultHeight: 44 }),
   def('lifeseline', 'rect', { radiusRatio: 1, defaultWidth: 20, defaultHeight: 400 }),
 
-  // ── stateMachine / UML ────────────────────────────────────────────────
-  def('state', 'rect', { radiusRatio: 0.3, defaultWidth: 150, defaultHeight: 60 }),
-  def('activity', 'rect', { radiusRatio: 1, defaultWidth: 160, defaultHeight: 52 }),
+  // ── stateMachine / UML 2.5 ────────────────────────────────────────────
+  // initial 初始伪状态（实心黑色圆球）
+  def('initial', 'ellipse', {
+    defaultWidth: 24,
+    defaultHeight: 24,
+    defaultStyle: { fillColor: '#1e293b', strokeColor: '#0f172a', strokeWidth: 1, fontSize: 10, textAlign: 'center' },
+  }),
+  // final 终止状态（牛眼圆环）
+  def('final', 'ellipse', {
+    defaultWidth: 28,
+    defaultHeight: 28,
+    defaultStyle: { fillColor: '#ffffff', strokeColor: '#1e293b', strokeWidth: 2, fontSize: 10, textAlign: 'center' },
+  }),
+  // state 常规状态（圆角矩形）
+  def('state', 'rect', { radiusRatio: 0.25, defaultWidth: 140, defaultHeight: 60 }),
+  // choice 判定伪状态（分支菱形）
+  def('choice', 'polygon', {
+    points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
+    defaultWidth: 48,
+    defaultHeight: 48,
+  }),
+  // forkJoin 并发分叉与汇合（黑色粗横条）
+  def('forkJoin', 'rect', {
+    defaultWidth: 80,
+    defaultHeight: 8,
+    defaultStyle: { fillColor: '#1e293b', strokeColor: '#0f172a', strokeWidth: 1, fontSize: 10, textAlign: 'center' },
+  }),
+  // compositeState 复合状态（带子状态的大圆角矩形）
+  def('compositeState', 'rect', {
+    radiusRatio: 0.08,
+    defaultWidth: 220,
+    defaultHeight: 150,
+    labelPosition: 'top',
+    defaultStyle: { fillColor: 'rgba(100, 116, 139, 0.05)', strokeColor: '#64748b', strokeWidth: 1.5, fontSize: 12, textAlign: 'left' },
+  }),
+  // 兼容旧状态机类型
+  def('activity', 'rect', { radiusRatio: 1, defaultWidth: 140, defaultHeight: 52 }),
   def('useCase', 'ellipse', { defaultWidth: 140, defaultHeight: 64 }),
 
   // ── 其他 ──────────────────────────────────────────────────────────────

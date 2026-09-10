@@ -49,6 +49,20 @@ export function PropertyPanel({
   const selectedNode = selectedNodes.length > 0 ? selectedNodes[0] : null;
   const selectedEdge = selectedEdges.length > 0 ? selectedEdges[0] : null;
 
+  // ── 节点样式提取（支持 node.data.style 与 node.style 双重兜底，对齐 ViewModel 映射） ──
+  const getNodeStyle = useCallback((node: ViewNode | null | undefined): Record<string, any> => {
+    if (!node) return {};
+    return ((node.data as any)?.style || (node as any)?.style || {}) as Record<string, any>;
+  }, []);
+  const firstNodeStyle = getNodeStyle(selectedNode);
+
+  const updateNodesStyle = useCallback((stylePatch: Record<string, any>) => {
+    selectedNodes.forEach(n => {
+      const cur = getNodeStyle(n);
+      onUpdateNode?.(n.id, { style: { ...cur, ...stylePatch } });
+    });
+  }, [selectedNodes, getNodeStyle, onUpdateNode]);
+
   // ── 业务信息（2.4.2 数据绑定）：读写 Node.data.business ────────────────
   const sourceData = (selectedNode?.data?.sourceData ?? {}) as Record<string, unknown>;
   const business = (sourceData.business ?? {}) as Record<string, unknown>;
@@ -361,7 +375,7 @@ export function PropertyPanel({
           {/* 颜色 */}
           <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 4, marginTop: 8 }}>颜色</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-            {colorPresets.slice(0, 12).map(c => (
+            {colorPresets.map(c => (
               <div
                 key={c}
                 onClick={() => handleUpdateEdge({ style: { strokeColor: c } })}
@@ -399,16 +413,16 @@ export function PropertyPanel({
       <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--lsd-border)', paddingLeft: 24 }}>
         <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 6, fontWeight: 600 }}>填充色</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-          {colorPresets.slice(0, 12).map(c => (
+          {colorPresets.map(c => (
             <div key={c}
-              onClick={() => selectedNodes.forEach(n => onUpdateNode?.(n.id, { style: { ...n.style, fillColor: c } }))}
+              onClick={() => updateNodesStyle({ fillColor: c })}
               style={{ width: 20, height: 20, borderRadius: 4, background: c, cursor: 'pointer', border: '1px solid var(--lsd-border-strong)' }}
               title={c}
             />
           ))}
           {selectedNodes[0] && (
-            <input type="color" value={(selectedNodes[0]?.style as any)?.fillColor || '#FFFFFF'}
-              onChange={e => selectedNodes.forEach(n => onUpdateNode?.(n.id, { style: { ...n.style, fillColor: e.target.value } }))}
+            <input type="color" value={firstNodeStyle.fillColor || '#FFFFFF'}
+              onChange={e => updateNodesStyle({ fillColor: e.target.value })}
               style={{ width: 20, height: 20, border: 'none', padding: 0, cursor: 'pointer' }} />
           )}
         </div>
@@ -418,16 +432,16 @@ export function PropertyPanel({
       <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--lsd-border)', paddingLeft: 24 }}>
         <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 6, fontWeight: 600 }}>边框色</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-          {colorPresets.slice(0, 12).map(c => (
+          {colorPresets.map(c => (
             <div key={c}
-              onClick={() => selectedNodes.forEach(n => onUpdateNode?.(n.id, { style: { ...n.style, strokeColor: c } }))}
+              onClick={() => updateNodesStyle({ strokeColor: c })}
               style={{ width: 20, height: 20, borderRadius: 4, background: c, cursor: 'pointer', border: '1px solid var(--lsd-border-strong)' }}
               title={c}
             />
           ))}
           {selectedNodes[0] && (
-            <input type="color" value={(selectedNodes[0]?.style as any)?.strokeColor || '#3B82F6'}
-              onChange={e => selectedNodes.forEach(n => onUpdateNode?.(n.id, { style: { ...n.style, strokeColor: e.target.value } }))}
+            <input type="color" value={firstNodeStyle.strokeColor || '#3B82F6'}
+              onChange={e => updateNodesStyle({ strokeColor: e.target.value })}
               style={{ width: 20, height: 20, border: 'none', padding: 0, cursor: 'pointer' }} />
           )}
         </div>
@@ -439,12 +453,12 @@ export function PropertyPanel({
         <div style={{ display: 'flex', gap: 4 }}>
           {(['left', 'center', 'right'] as const).map(a => (
             <button key={a}
-              onClick={() => selectedNodes.forEach(n => onUpdateNode?.(n.id, { style: { ...n.style, textAlign: a } }))}
+              onClick={() => updateNodesStyle({ textAlign: a })}
               style={{
                 flex: 1, padding: '4px 0', fontSize: 11,
                 border: '1px solid var(--lsd-border-strong)', borderRadius: 4,
-                background: selectedNodes[0]?.style?.textAlign === a ? 'var(--lsd-accent)' : 'var(--lsd-bg)',
-                color: selectedNodes[0]?.style?.textAlign === a ? '#fff' : 'var(--lsd-text)',
+                background: firstNodeStyle.textAlign === a ? 'var(--lsd-accent)' : 'var(--lsd-bg)',
+                color: firstNodeStyle.textAlign === a ? '#fff' : 'var(--lsd-text)',
                 cursor: 'pointer',
               }}>{a}</button>
           ))}
@@ -455,10 +469,10 @@ export function PropertyPanel({
       <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--lsd-border)', paddingLeft: 24 }}>
         <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 6, fontWeight: 600 }}>字号</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input type="range" min={8} max={32} value={(selectedNodes[0]?.style as any)?.fontSize || 14}
-            onChange={e => selectedNodes.forEach(n => onUpdateNode?.(n.id, { style: { ...(n.style || {}), fontSize: Number(e.target.value) } }))}
+          <input type="range" min={8} max={32} value={firstNodeStyle.fontSize || 14}
+            onChange={e => updateNodesStyle({ fontSize: Number(e.target.value) })}
             style={{ flex: 1 }} />
-          <span style={{ fontSize: 11, color: 'var(--lsd-text-muted)', minWidth: 24 }}>{(selectedNodes[0]?.style as any)?.fontSize || 14}px</span>
+          <span style={{ fontSize: 11, color: 'var(--lsd-text-muted)', minWidth: 24 }}>{firstNodeStyle.fontSize || 14}px</span>
         </div>
       </div>
 
@@ -466,8 +480,8 @@ export function PropertyPanel({
       <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--lsd-border)', paddingLeft: 24 }}>
         <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 4, fontWeight: 600 }}>字重</div>
         <select
-          value={(selectedNodes[0]?.style as any)?.fontWeight || 'normal'}
-          onChange={e => selectedNodes.forEach(n => onUpdateNode?.(n.id, { style: { ...(n.style || {}), fontWeight: e.target.value } }))}
+          value={firstNodeStyle.fontWeight || 'normal'}
+          onChange={e => updateNodesStyle({ fontWeight: e.target.value })}
           style={{ width: '100%', padding: '4px 6px', fontSize: 12, border: '1px solid var(--lsd-border-strong)', borderRadius: 4, background: 'var(--lsd-bg)', color: 'var(--lsd-text)' }}
         >
           <option value="normal">正常</option>

@@ -212,6 +212,25 @@ export const CanvasStage = forwardRef(function CanvasStage({
     const colorSelected = getCssVar('--lsd-accent', '#5fb7c4');
     const colorCollapse = getCssVar('--lsd-text-muted', '#8493a6');
     const draw = nodeToSpecs(node);
+
+    // 遮罩层（Masking System，借鉴 archify 理念）：
+    // 在实体节点最底层铺设一层当前主题面板实心底色（--lsd-panel-solid），彻底遮断底层穿行的杂线，保证文字与图标永远干净清晰
+    if (node.type !== 'zone' && node.type !== 'boundary' && draw.shapes.length > 0) {
+      const baseSpec = draw.shapes[0];
+      const maskSpec = {
+        ...baseSpec,
+        fill: getCssVar('--lsd-panel-solid', '#ffffff'),
+        stroke: 'none',
+        lineWidth: 0,
+        opacity: 1,
+      };
+      const maskEl = createShapeFromSpec(maskSpec);
+      if (maskEl) {
+        zrIns.add(maskEl);
+        pushElLocal(nodeElsRef.current, node.id, maskEl);
+      }
+    }
+
     for (const spec of draw.shapes) {
       // 图标/装饰层（fill none 白线稿）保持自身描边；卡片底色层才做高亮描边
       const isDecorLayer = (spec as any).fill === 'none';
