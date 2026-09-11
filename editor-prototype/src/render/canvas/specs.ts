@@ -8,7 +8,7 @@ import type { ViewEdge, ViewNode } from '../../bridge/to-view';
 import type { Lane, LabelPosition, NodeStyle, Phase } from '../../model/types';
 import type { ArrowheadType, EdgeLineType } from '../../model/types';
 import { polygonPoints, scalePathData, scaledSvgPath, symbolDefForType } from '../symbols';
-import { getPort, getPortSpread, roundedPath, routeBezierPoints, routeOrthogonalPoints } from '../routing';
+import { bezierPath, getPort, getPortSpread, roundedPath, routeBezierPoints, routeOrthogonalPoints } from '../routing';
 import type { PortSide } from '../routing';
 import { sampleBezier } from '../geometry';
 import type { MeasureFn } from './text-measure';
@@ -340,6 +340,117 @@ export function nodeToSpecs(
     });
   }
 
+  // 3. 通用结构化资产/流程卡片（Smart Card）：Header分割线 + Badge胶囊 + 参数点阵 + 底部产出槽
+  if (node.type === 'card') {
+    const rawData = (node.data || {}) as Record<string, any>;
+    const sourceData = (rawData.sourceData || {}) as Record<string, any>;
+    const headerH = 26;
+    const paddingX = 10;
+
+    // Header 与 Body 分割线
+    shapes.push({
+      kind: 'polyline',
+      points: [
+        [x, y + headerH],
+        [x + w, y + headerH],
+      ],
+      stroke: style.strokeColor || '#cbd5e1',
+      lineWidth: 1,
+      opacity: 0.45,
+    });
+
+    // 分类 Badge 胶囊（若指定 badge）
+    const badgeVal = rawData.badge ?? sourceData.badge;
+    const badgeText = typeof badgeVal === 'string' ? badgeVal : badgeVal?.text;
+    if (badgeText) {
+      const badgeW = Math.max(34, badgeText.length * 11 + 10);
+      const bx = x + w - badgeW - 8;
+      const by = y + 4;
+      shapes.push({
+        kind: 'rect',
+        x: bx,
+        y: by,
+        width: badgeW,
+        height: 17,
+        r: 3,
+        fill: 'rgba(99, 102, 241, 0.12)',
+        stroke: 'rgba(99, 102, 241, 0.35)',
+        lineWidth: 1,
+        opacity: 0.95,
+      });
+      shapes.push({
+        kind: 'text',
+        x: bx + badgeW / 2,
+        y: by + 8.5,
+        text: badgeText,
+        fontSize: 10,
+        fill: '#4f46e5',
+        fontWeight: '600',
+        align: 'center',
+        baseline: 'middle',
+        maxWidth: badgeW,
+      });
+    }
+
+    // 属性点阵清单（Attributes / Properties）
+    const customBiz = (sourceData.business?.custom || {}) as Record<string, string>;
+    const directAttrs = Array.isArray(rawData.attributes) ? rawData.attributes : [];
+    const attrItems: string[] = [
+      ...directAttrs,
+      ...Object.entries(customBiz).map(([k, v]) => (v ? `${k}: ${v}` : k)),
+    ];
+
+    const hasOutput = Boolean(rawData.outputSpec || sourceData.outputSpec);
+    const outputH = hasOutput ? 20 : 0;
+    const maxLines = hasOutput ? 2 : 3;
+
+    let curY = y + headerH + 6;
+    attrItems.slice(0, maxLines).forEach((itemText) => {
+      shapes.push({
+        kind: 'text',
+        x: x + paddingX,
+        y: curY,
+        text: `• ${itemText}`,
+        fontSize: 10.5,
+        fill: style.fontColor ? `${style.fontColor}b3` : '#64748b',
+        align: 'left',
+        baseline: 'top',
+        maxWidth: w - paddingX * 2,
+      });
+      curY += 14;
+    });
+
+    // 底部产出标注槽（Footer Output Spec）
+    const outputText = (rawData.outputSpec || sourceData.outputSpec) as string | undefined;
+    if (outputText) {
+      const oy = y + h - outputH;
+      shapes.push({
+        kind: 'rect',
+        x,
+        y: oy,
+        width: w,
+        height: outputH,
+        r: 0,
+        fill: 'rgba(15, 23, 42, 0.05)',
+        stroke: style.strokeColor || '#cbd5e1',
+        lineWidth: 1,
+        opacity: 0.7,
+      });
+      shapes.push({
+        kind: 'text',
+        x: x + paddingX,
+        y: oy + outputH / 2,
+        text: `⚡ ${outputText}`,
+        fontSize: 10,
+        fill: '#0284c7',
+        fontWeight: '500',
+        align: 'left',
+        baseline: 'middle',
+        maxWidth: w - paddingX * 2,
+      });
+    }
+  }
+
   const label = buildLabel(node, def.labelPosition, w, h, style, options);
   return { nodeId: node.id, shapes, label };
 }
@@ -409,6 +520,25 @@ function buildLabel(
   const maxWidth = Math.max(w - padding * 2, 20);
   const lineHeight = 1.3;
   const measure = options?.measure ?? defaultMeasure;
+
+  // 卡片类型（card）：标题固定位于 Header 左上角单行显示，与右侧 Badge 对应
+  if (node.type === 'card') {
+    const rawData = (node.data || {}) as Record<string, any>;
+    const hasBadge = Boolean(rawData.badge ?? rawData.sourceData?.badge);
+    return {
+      kind: 'text',
+      x: x + 10,
+      y: y + 6,
+      text: truncate(text, 12, Math.max(w - (hasBadge ? 70 : 24), 30), measure),
+      fontSize: 12,
+      fill: style.fontColor ?? '#0f172a',
+      fontWeight: '600',
+      fontFamily: style.fontFamily,
+      align: 'left',
+      baseline: 'top',
+      maxWidth: Math.max(w - (hasBadge ? 70 : 24), 30),
+    };
+  }
 
   // LOD：缩放 <0.5 时跳过拆行，直接单行省略（复用现有 truncate）
   if (options?.lod === 'low') {
@@ -496,9 +626,10 @@ function buildLabel(
     cx = x + w - padding;
   }
 
-  // 多行文本垂直居中
-  if (lines.length > 1 && baseline === 'middle') {
-    cy = y + h / 2 - ((lines.length - 1) * fontSize * lineHeight) / 2;
+  // 垂直居中对齐：zrender 的 Text 原生支持多行文本基于 y 坐标进行 verticalAlign: 'middle' 绝对居中
+  // 切勿手动减去多行高度差（否则会导致文字整体向上偏移，无法在方框内居中）
+  if (baseline === 'middle') {
+    cy = y + h / 2;
   }
 
   return {
@@ -585,6 +716,7 @@ export function edgeToSpecs(
     }
   } else if (lineType === 'bezier') {
     points = sampleBezier(routeBezierPoints([s.x, s.y], [t.x, t.y]));
+    roundedD = bezierPath([s.x, s.y], [t.x, t.y]);
   } else {
     points = [[s.x, s.y], [t.x, t.y]];
   }

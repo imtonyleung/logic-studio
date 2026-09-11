@@ -1,3 +1,12 @@
+// 屏蔽宿主机 Docker 注入的死代理（如 29127 端口），确保 LLM/MinIO 等外部网络请求直连不撞墙
+process.env.NO_PROXY = '*';
+process.env.no_proxy = '*';
+delete process.env.HTTP_PROXY;
+delete process.env.HTTPS_PROXY;
+delete process.env.http_proxy;
+delete process.env.https_proxy;
+process.env.NODE_USE_ENV_PROXY = '0';
+
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe, VersioningType } from '@nestjs/common';

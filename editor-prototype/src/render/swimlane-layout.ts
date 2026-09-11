@@ -10,13 +10,15 @@
  */
 import type { Lane, Phase, Node } from '../model';
 
+export const LANE_HEADER_W = 150;
 export const LANE_HEADER_H = 30;
 export const LANE_PAD = 16;
-export const LANE_GAP = 12;
-export const MIN_LANE_WIDTH = 640;
-export const MIN_LANE_HEIGHT = 104;
-export const PHASE_H = 24;
-export const COL_COUNT = 6;
+export const LANE_GAP = 0; // 统一为无隙标准泳道分割线
+export const MIN_LANE_WIDTH = 1200;
+export const MIN_LANE_HEIGHT = 160;
+export const LANE_HEIGHT = 160; // 统一标准泳道行高
+export const PHASE_H = 36;
+export const COL_COUNT = 9;
 /** 泳道内列偏差告警阈值（px） */
 export const COL_DEVIATION_THRESHOLD = 30;
 
@@ -94,23 +96,22 @@ export function computeSwimlaneLayout(
     .map((l, i) => ({ ...l, order: l.order ?? i }))
     .sort((a, b) => a.order - b.order);
 
-  // 泳道统一宽度 = 所有节点右界 + pad（满足最宽泳道）
-  const width = Math.max(
-    MIN_LANE_WIDTH,
-    ...nodes.map((n) => pxOf(n) + wOf(n)).filter((v) => Number.isFinite(v)),
-  ) + LANE_PAD;
+  // 全图宽度 = max(所有节点最右坐标 + 200, 1200)
+  const maxNodeRight = nodes.reduce((acc, n) => {
+    const r = pxOf(n) + wOf(n);
+    return Number.isFinite(r) ? Math.max(acc, r) : acc;
+  }, 0);
+  const totalWidth = Math.max(MIN_LANE_WIDTH, maxNodeRight + 160);
+  const contentWidth = totalWidth - LANE_HEADER_W;
 
-  const colWidth = width / COL_COUNT;
+  const phaseCount = Math.max(1, phases.length);
+  const colWidth = contentWidth / phaseCount;
 
-  let y = PHASE_H;
+  let y = phases.length > 0 ? PHASE_H : 0;
   const laneRects: LaneRect[] = [];
+
   for (const lane of ordered) {
-    const members = nodes.filter((n) => laneOf(n) === lane.id);
-    const contentTop = y + LANE_HEADER_H;
-    // 内容区高 = max(节点最大底 - 顶, 最小内容高 74)；泳道高 = 头 30 + 内容高 + pad
-    const maxContentBottom = members.reduce((acc, n) => Math.max(acc, pyOf(n) + hOf(n)), contentTop);
-    const contentH = Math.max(maxContentBottom - contentTop, MIN_LANE_HEIGHT - LANE_HEADER_H);
-    const laneH = LANE_HEADER_H + contentH + LANE_PAD;
+    const laneH = LANE_HEIGHT;
 
     laneRects.push({
       id: lane.id,
@@ -119,33 +120,28 @@ export function computeSwimlaneLayout(
       exception: lane.exception === true,
       colStart: lane.colStart,
       colEnd: lane.colEnd,
-      rect: { x: 0, y, width, height: laneH },
-      header: { x: 0, y, width, height: LANE_HEADER_H },
-      content: { x: 0, y: contentTop, width, height: laneH - LANE_HEADER_H },
+      rect: { x: 0, y, width: totalWidth, height: laneH },
+      header: { x: 0, y, width: LANE_HEADER_W, height: laneH },
+      content: { x: LANE_HEADER_W, y, width: contentWidth, height: laneH },
     });
     y += laneH + LANE_GAP;
   }
 
-  const phaseRects: PhaseRect[] = phases
-    .filter((p) => Number.isFinite(p.startCol ?? 0) && Number.isFinite(p.endCol ?? COL_COUNT))
-    .map((p) => {
-      const startCol = Math.min(Math.max(p.startCol ?? 0, 0), COL_COUNT);
-      const endCol = Math.min(Math.max(p.endCol ?? COL_COUNT, startCol + 1), COL_COUNT);
-      return {
-        id: p.id,
-        name: p.name,
-        startCol,
-        endCol,
-        rect: {
-          x: startCol * colWidth,
-          y: 0,
-          width: (endCol - startCol) * colWidth,
-          height: PHASE_H,
-        },
-      };
-    });
+  // 顶部业务阶段表头：从 x: LANE_HEADER_W 开始向右均匀排开
+  const phaseRects: PhaseRect[] = phases.map((p, i) => ({
+    id: p.id || `phase_${i}`,
+    name: p.name,
+    startCol: i,
+    endCol: i + 1,
+    rect: {
+      x: LANE_HEADER_W + i * colWidth,
+      y: 0,
+      width: colWidth,
+      height: PHASE_H,
+    },
+  }));
 
-  return { lanes: laneRects, phases: phaseRects, width, height: y - LANE_GAP + PHASE_H, colWidth };
+  return { lanes: laneRects, phases: phaseRects, width: totalWidth, height: y + 40, colWidth };
 }
 
 /** 节点中心落在哪个泳道的内容区（不含头部），命中返回 lane.id。 */

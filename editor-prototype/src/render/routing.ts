@@ -161,13 +161,20 @@ export function routeBezierPoints(
 ): [number, number][] {
   const dx = Math.abs(from[0] - to[0]);
   const dy = Math.abs(from[1] - to[1]);
-  const offset = options?.offset ?? Math.max(dx * 0.5, dy * 0.3, 50);
+  const offset = options?.offset ?? Math.max(dx * 0.45, dy * 0.3, 40);
   return [
     [from[0], from[1]],
     [from[0] + offset, from[1]],
     [to[0] - offset, to[1]],
     [to[0], to[1]],
   ];
+}
+
+/** 生成三次贝塞尔平滑流体 SVG Path 指令 */
+export function bezierPath(from: [number, number], to: [number, number], offset?: number): string {
+  const pts = routeBezierPoints(from, to, { offset });
+  const [s, c1, c2, t] = pts;
+  return `M ${s[0]} ${s[1]} C ${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${t[0]} ${t[1]}`;
 }
 
 /** 正交路由（节点级）：计算直角折线路径。obstacles 为需绕行的中间节点矩形 */

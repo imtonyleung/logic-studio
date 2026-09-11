@@ -285,6 +285,11 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [showImport, setShowImport] = useState(false);
   /** AI 助手弹窗 */
   const [showAi, setShowAi] = useState(false);
+  const [aiModalTab, setAiModalTab] = useState<'route-a' | 'route-b' | 'audit'>('route-a');
+  /** AI 出图后待审核/微调浮条状态 */
+  const [aiReviewBanner, setAiReviewBanner] = useState<{ title: string; nodeCount: number; edgeCount: number } | null>(null);
+  /** AI 审核结果常驻缓存（编辑器生命周期内保留，关闭弹窗不销毁，绝不重复烧 Token） */
+  const [cachedAuditResult, setCachedAuditResult] = useState<any>(null);
   /** 代码面板布局：below / split */
   const [codePanelLayout, setCodePanelLayout] = useState<'below' | 'split'>('below');
   /** 左侧栏折叠状态 */
@@ -295,6 +300,13 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const [leftPanelWidth, setLeftPanelWidth] = useState(168);
   /** 右侧栏宽度（px），默认 220 */
   const [rightPanelWidth, setRightPanelWidth] = useState(220);
+  /** 连线工具待连接状态（类似 PPT 连线，依次点击两节点或一键连接） */
+  const [pendingConnector, setPendingConnector] = useState<{
+    sourceNodeId?: string;
+    lineType: 'orthogonal' | 'straight' | 'bezier';
+    arrowhead: 'none' | 'classic' | 'block' | 'triangle' | 'diamond' | 'circle';
+    labelName: string;
+  } | null>(null);
 
   // 初始化命令历史：注册全部页面，订阅变更统一驱动 viewModel 与 onChange
   useEffect(() => {
@@ -366,8 +378,56 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
 
   const handleSelect = useCallback((id: string | null) => {
     if (readOnly) return;
+
+    // ── 连线工具模式处理（类似 PPT，在两个真实节点间建立连线） ──
+    if (pendingConnector) {
+      if (!id) {
+        // 点击空白处：退出连线模式
+        setPendingConnector(null);
+        setSelectedIds([]);
+        return;
+      }
+      // 如果点击的是边，不作为端点
+      if (id.startsWith('e_') || id.startsWith('imported_edge_')) {
+        setSelectedIds([id]);
+        return;
+      }
+
+      // 阶段 1：选定起点
+      if (!pendingConnector.sourceNodeId) {
+        setPendingConnector({ ...pendingConnector, sourceNodeId: id });
+        setSelectedIds([id]);
+        return;
+      }
+
+      // 阶段 2：已有起点，点击目标节点完成连接（目标须与起点不同）
+      if (pendingConnector.sourceNodeId !== id) {
+        const history = historyRef.current;
+        if (history) {
+          const edgeId = `e_${Date.now()}`;
+          history.execute(
+            new AddEdgeCommand(
+              createEdge({
+                id: edgeId,
+                from: pendingConnector.sourceNodeId,
+                to: id,
+                lineType: pendingConnector.lineType,
+                style: {
+                  arrowhead: pendingConnector.arrowhead,
+                },
+              }),
+              `添加 ${pendingConnector.labelName} 连线`,
+            ),
+          );
+          setSelectedIds([edgeId]);
+          setPendingConnector(null);
+          return;
+        }
+      }
+    }
+
     setSelectedIds(id ? [id] : []);
-  }, [readOnly]);
+  }, [readOnly, pendingConnector]);
 
   /** 从左侧栏选择形状类型（仅激活，不立即添加） */
   const handleSelectType = useCallback((type: string) => {
@@ -418,84 +478,75 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     }
   }, [readOnly, canvasSize, zoom, originX, originY]);
 
-  /** 从左侧连线库点击放置连线到画布中心 */
+  /** 从左侧连线库点击：智能连线或激活连线绘制模式（彻底废弃伪造“起点/终点”双节点） */
   const handleAddConnector = useCallback((connectorType: string) => {
     const history = historyRef.current;
     if (!history) return;
     if (readOnly) return;
     try {
-      const screenW = canvasSize.width > 0 ? canvasSize.width : 800;
-      const screenH = canvasSize.height > 0 ? canvasSize.height : 600;
-      const center = logicalFromScreen(screenW / 2, screenH / 2, zoom, originX, originY);
-
-      // 解析连线类型与箭头属性
+      // 解析连线形态与箭头属性
       let lineType: 'straight' | 'orthogonal' | 'bezier' = 'orthogonal';
       let arrowhead: 'none' | 'classic' | 'block' | 'triangle' | 'diamond' | 'circle' = 'classic';
-      let dashArray: string | undefined = undefined;
 
       if (connectorType === 'straight') lineType = 'straight';
       else if (connectorType === 'bezier') lineType = 'bezier';
-      else if (connectorType === 'dashed') { lineType = 'straight'; dashArray = '5,5'; }
-      else if (connectorType === 'dotted') { lineType = 'straight'; dashArray = '2,2'; }
-      else if (connectorType === 'dashdot') { lineType = 'straight'; dashArray = '6,2,2,2'; }
       else if (connectorType === 'block') arrowhead = 'block';
       else if (connectorType === 'circle') arrowhead = 'circle';
       else if (connectorType === 'diamond') arrowhead = 'diamond';
       else if (connectorType === 'line') arrowhead = 'none';
 
-      const id1 = `n_${Date.now()}_start`;
-      const id2 = `n_${Date.now()}_end`;
-      const edgeId = `e_${Date.now()}`;
+      const labelName = lineType === 'orthogonal' ? '折线' : lineType === 'straight' ? '直线' : '贝塞尔曲线';
 
-      history.execute(
-        new AddNodeCommand({
-          id: id1,
-          type: 'process',
-          x: center.x - 140,
-          y: center.y - 25,
-          width: 90,
-          height: 50,
-          label: '起点',
-          style: {},
-        }, '添加起点节点')
+      // 提取当前画布上已选中的节点 ID（排除边）
+      const currentSelectedNodes = selectedIds.filter(
+        (id) => !id.startsWith('e_') && !id.startsWith('imported_edge_')
       );
 
-      history.execute(
-        new AddNodeCommand({
-          id: id2,
-          type: 'process',
-          x: center.x + 50,
-          y: center.y - 25,
-          width: 90,
-          height: 50,
-          label: '终点',
-          style: {},
-        }, '添加终点节点')
-      );
+      // 场景 1：如果用户当前在画布上已多选了 2 个节点 [A, B]，直接在两节点间连线！
+      if (currentSelectedNodes.length >= 2) {
+        const edgeId = `e_${Date.now()}`;
+        history.execute(
+          new AddEdgeCommand(
+            createEdge({
+              id: edgeId,
+              from: currentSelectedNodes[0],
+              to: currentSelectedNodes[1],
+              lineType,
+              style: {
+                arrowhead,
+              },
+            }),
+            `连接两节点（${labelName}）`,
+          ),
+        );
+        setSelectedIds([edgeId]);
+        setPendingConnector(null);
+        return;
+      }
 
-      history.execute(
-        new AddEdgeCommand(
-          createEdge({
-            id: edgeId,
-            from: id1,
-            to: id2,
-            lineType,
-            style: {
-              arrowhead,
-              ...(dashArray ? { dashArray } : {}),
-            },
-          }),
-          `添加 ${connectorType} 连线`,
-        )
-      );
+      // 场景 2：如果当前只选中了 1 个节点 A，以 A 为起点，提示用户点击目标节点
+      if (currentSelectedNodes.length === 1) {
+        setPendingConnector({
+          sourceNodeId: currentSelectedNodes[0],
+          lineType,
+          arrowhead,
+          labelName,
+        });
+        return;
+      }
 
-      setSelectedIds([edgeId]);
+      // 场景 3：当前未选节点，激活连线模式，等待用户在画布上依次点击起点和目标节点
+      setPendingConnector({
+        lineType,
+        arrowhead,
+        labelName,
+      });
       setSelectedType(connectorType);
     } catch (err) {
-      console.error('添加连线失败:', err);
-      setImgError(`添加连线失败：${err instanceof Error ? err.message : String(err)}`);
+      console.error('激活连线工具失败:', err);
+      setImgError(`激活连线工具失败：${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [readOnly, canvasSize, zoom, originX, originY]);
+  }, [readOnly, selectedIds]);
 
   /** 左侧栏形状拖入画布区：声明可接收（否则 onDrop 不触发，浏览器显示禁止光标） */
   const handleCanvasDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
@@ -1184,21 +1235,23 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
 
   const handleCropCancel = () => setCropJob(null);
 
-  /** 导入图（.lsd/.json/.vsdx/Mermaid/PlantUML → {nodes,edges} React Flow 风格）→ 真正替换文档内容 */
-  const handleImportGraph = useCallback(async (graph: any, title: string) => {
+  /** 导入图（.lsd/.json/.vsdx/Draw.io/Mermaid/PlantUML/AI出图 → {nodes,edges}）→ 真正替换文档内容 */
+  const handleImportGraph = useCallback(async (graph: any, title: string, options?: { isAiImported?: boolean }) => {
     const orig = graphRef.current ?? {};
-    // React Flow 风格节点 → 内部 Page 节点（x/y/宽高/标签/样式）
+    // React Flow 风格节点 → 内部 Page 节点（x/y/宽高/标签/样式/泳道归属）
     const IMP_TYPES = new Set(['rect','roundRect','diamond','hexagon','circle','cylinder','page','cloud','database','image','process','decision','terminator','data','actor','entity','useCase','subprocess','predefinedProcess']);
     const nodes: Page['nodes'] = (graph?.nodes || []).map((n: any, i: number) => ({
       id: String(n.id ?? `imported_${i}`),
       type: n.type && IMP_TYPES.has(n.type) ? n.type : 'rect',
       x: Number(n.position?.x ?? n.x ?? 0),
       y: Number(n.position?.y ?? n.y ?? 0),
-      width: Number(n.width ?? 120),
+      width: Number(n.width ?? 140),
       height: Number(n.height ?? 60),
       label: n.data?.label ?? n.label ?? '',
       style: n.data?.style ?? {},
       data: n.data?.sourceData ?? n.data ?? {},
+      lane: n.data?.lane ?? n.lane,
+      phase: n.data?.phase ?? n.phase,
       zIndex: n.zIndex ?? 0,
     }));
     // React Flow 风格边 {source,target} → 内部边 {from,to}
@@ -1210,20 +1263,52 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
       style: e.data?.style ?? {},
       order: e.zIndex ?? 0,
     }));
-    // 整体替换为单页导入文档（保留原 meta，仅更新名称）；多页/单页格式跟随原文档
+    // 生成全新页面 ID，避免被旧文档的 isNewDoc 机制拦截导致画布不刷新
+    const newPageId = `page_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const page: Page = {
-      id: (orig.pages?.[0]?.id as string) || 'page_1',
+      id: newPageId,
       name: title,
       nodes,
       edges,
+      lanes: graph.lanes ?? [],
+      phases: graph.phases ?? [],
       viewport: { x: 0, y: 0, zoom: 1 },
       background: '#fafafa',
       grid: { visible: false, size: 20 },
     };
+
+    // 直接在历史引擎与视图模型中强制重置并刷新画布
+    if (historyRef.current) {
+      historyRef.current.reset(page);
+      setActivePageId(page.id);
+      setPageStack([{ id: page.id, name: page.name }]);
+      setViewModel(pageToView(page));
+      setLanes(page.lanes ?? []);
+      setPhases(page.phases ?? []);
+      setLayers(page.layers ?? []);
+    }
+
+    // 视口重置至原点，确保图元完全进入视野
+    setZoom(1);
+    setOriginX(0);
+    setOriginY(0);
+
     const nextGraph = Array.isArray(orig.pages)
       ? { ...orig, pages: [page], meta: { ...orig.meta, name: title } }
       : { ...orig, nodes, edges, meta: { ...orig.meta, name: title } };
+    lastEmittedGraphRef.current = nextGraph;
     onChangeRef.current?.(nextGraph);
+
+    // 若来自 AI 文档/图片导入，在画布悬挂审核浮条
+    if (options?.isAiImported) {
+      setAiReviewBanner({
+        title,
+        nodeCount: nodes.length,
+        edgeCount: edges.length,
+      });
+    } else {
+      setAiReviewBanner(null);
+    }
   }, []);
 
   // ── 工具栏排列/格式组（2.4 后补齐 UI 入口，命令层已就绪） ────────────
@@ -1275,10 +1360,24 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     setZoom(z => Math.max(z / 1.2, 0.1));
   }, []);
   const handleFit = useCallback(() => {
-    setZoom(1);
-    setOriginX(0);
-    setOriginY(0);
-  }, []);
+    if (!contentBounds || contentBounds.w <= 0 || contentBounds.h <= 0) {
+      setZoom(1);
+      setOriginX(0);
+      setOriginY(0);
+      return;
+    }
+    const viewW = canvasSize.width || 1200;
+    const viewH = canvasSize.height || 800;
+    const pad = 60;
+    const scaleX = (viewW - pad * 2) / contentBounds.w;
+    const scaleY = (viewH - pad * 2) / contentBounds.h;
+    const newZoom = Math.max(0.1, Math.min(1.5, Math.min(scaleX, scaleY)));
+    const newOriginX = Math.round((viewW - contentBounds.w * newZoom) / 2 - contentBounds.x * newZoom);
+    const newOriginY = Math.round((viewH - contentBounds.h * newZoom) / 2 - contentBounds.y * newZoom);
+    setZoom(Number(newZoom.toFixed(2)));
+    setOriginX(newOriginX);
+    setOriginY(newOriginY);
+  }, [contentBounds, canvasSize]);
 
   /** 清除格式、组合、拆分（占位，待实现） */
   const handleClearFormat = useCallback(() => {
@@ -1723,6 +1822,9 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           onDoubleClick={handleDoubleClick}
           onNavigatePage={handleNavigatePage}
           onContextMenu={handleContextMenu}
+          zoom={zoom}
+          originX={originX}
+          originY={originY}
           onZoomChange={handleZoomChange}
           onPanChange={handlePanChange}
           onSizeChange={handleSizeChange}
@@ -1878,6 +1980,118 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         )}
         {/* 自定义形状导入（浮动按钮） */}
         {!readOnly && <CustomShapeImport onAdd={handleAddCustomShape} />}
+        {/* AI 出图待审核/微调浮条 */}
+        {aiReviewBanner && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 16,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 100,
+              background: 'var(--lsd-panel-solid, #ffffff)',
+              border: '1.5px solid var(--lsd-accent, #3B82F6)',
+              borderRadius: 30,
+              boxShadow: '0 6px 24px rgba(0,0,0,0.18)',
+              padding: '6px 18px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 16,
+              pointerEvents: 'auto',
+            }}
+          >
+            <span style={{ fontSize: 13, color: 'var(--lsd-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 16 }}>💡</span>
+              <span>
+                <strong>AI 出图就绪</strong>：已从「{aiReviewBanner.title}」生成 {aiReviewBanner.nodeCount} 个节点、{aiReviewBanner.edgeCount} 条连线
+              </span>
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                style={{
+                  background: 'var(--lsd-accent, #3B82F6)',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: 14,
+                  padding: '5px 12px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+                onClick={() => {
+                  setAiModalTab('audit');
+                  setShowAi(true);
+                }}
+              >
+                🔍 AI 智能审核
+              </button>
+              <button
+                style={{
+                  background: 'transparent',
+                  color: 'var(--lsd-text-muted, #64748b)',
+                  border: '1px solid var(--lsd-border, #cbd5e1)',
+                  borderRadius: 14,
+                  padding: '5px 12px',
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+                onClick={() => setAiReviewBanner(null)}
+              >
+                ✅ 确认定稿
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 连线工具模式待连接引导浮条 */}
+        {pendingConnector && (
+          <div
+            style={{
+              position: 'absolute',
+              top: aiReviewBanner ? 68 : 16,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 100,
+              background: 'var(--lsd-panel-solid, #1e293b)',
+              border: '1.5px solid var(--lsd-accent, #5fb7c4)',
+              borderRadius: 30,
+              boxShadow: '0 6px 24px rgba(0,0,0,0.25)',
+              padding: '6px 18px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 14,
+              pointerEvents: 'auto',
+            }}
+          >
+            <span style={{ fontSize: 13, color: 'var(--lsd-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 16 }}>🔗</span>
+              <span>
+                <strong>连线模式（{pendingConnector.labelName}）</strong>：
+                {pendingConnector.sourceNodeId
+                  ? '已选定起点节点，请在画布上点击【目标节点】完成连接'
+                  : '请在画布上依次点击【起点节点】与【目标节点】完成连接'}
+              </span>
+            </span>
+            <button
+              style={{
+                background: 'transparent',
+                color: 'var(--lsd-text-muted, #94a3b8)',
+                border: '1px solid var(--lsd-border, #475569)',
+                borderRadius: 14,
+                padding: '4px 10px',
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+              onClick={() => setPendingConnector(null)}
+            >
+              ✕ 取消
+            </button>
+          </div>
+        )}
+
         {/* 导入弹窗（M8：Mermaid/PlantUML/LSD） */}
         <ImportModal
           isOpen={showImport}
@@ -1887,6 +2101,9 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         {/* AI 助手弹窗（M9）— 必须受 showAi 控制，否则无条件渲染导致永远弹出且关不掉 */}
         {showAi && (
           <AiModal
+            initialTab={aiModalTab}
+            cachedAuditResult={cachedAuditResult}
+            onAuditResultChange={setCachedAuditResult}
             onClose={() => setShowAi(false)}
             graphData={buildLsdDoc() ?? ({} as LsdDocument)}
             onApplyGraph={(newData) => {

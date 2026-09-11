@@ -24,12 +24,15 @@ interface Props {
   graphData: LsdDocument;
   onClose: () => void;
   onApplyGraph?: (newData: LsdDocument) => void;
+  initialTab?: Tab;
+  cachedAuditResult?: any;
+  onAuditResultChange?: (result: any) => void;
 }
 
 type Tab = 'route-a' | 'route-b' | 'audit';
 
-export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
-  const [activeTab, setActiveTab] = useState<Tab>('route-a');
+export function AiModal({ graphData, onClose, onApplyGraph, initialTab, cachedAuditResult, onAuditResultChange }: Props) {
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab ?? 'route-a');
 
   // Route A state
   const [routeAFile, setRouteAFile] = useState<File | null>(null);
@@ -42,10 +45,11 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
   const [routeBResult, setRouteBResult] = useState<LsdDocument | null>(null);
   const [routeBDiff, setRouteBDiff] = useState<string | null>(null);
 
-  // Audit state
+  // Audit state（常驻回显：如果父级有缓存直接使用，绝不重复烧 Token）
   const [auditRunning, setAuditRunning] = useState(false);
-  const [auditResult, setAuditResult] = useState<{ issues: any[]; summary: any; suggestions: string[] } | null>(null);
+  const [auditResult, setAuditResult] = useState<{ issues: any[]; summary: any; suggestions: string[] } | null>(cachedAuditResult ?? null);
   const [auditApplied, setAuditApplied] = useState(false);
+  const [optimizing, setOptimizing] = useState(false);
 
   // Quality Gate state (P2: 三层校验结果)
   const [qualityIssues, setQualityIssues] = useState<AuditIssue[]>([]);
@@ -106,7 +110,35 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
     try {
       const result = await api.ai.audit(graphData);
       if (result.data) {
-        setAuditResult(result.data);
+        let auditData = result.data;
+        // 前端二次容错：若大模型返回了 markdown 包裹的 JSON 被放进了 suggestions
+        if (
+          (!auditData.issues || auditData.issues.length === 0) &&
+          auditData.suggestions?.length === 1 &&
+          typeof auditData.suggestions[0] === 'string' &&
+          auditData.suggestions[0].includes('{')
+        ) {
+          try {
+            const rawStr = auditData.suggestions[0].replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+            const m = rawStr.match(/\{[\s\S]*\}/);
+            if (m) {
+              const parsed = JSON.parse(m[0]);
+              if (parsed.issues || parsed.summary) {
+                auditData = {
+                  issues: Array.isArray(parsed.issues) ? parsed.issues : [],
+                  suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+                  summary: parsed.summary || {
+                    errors: (parsed.issues || []).filter((i: any) => i.severity === 'error').length,
+                    warnings: (parsed.issues || []).filter((i: any) => i.severity === 'warning').length,
+                    infos: (parsed.issues || []).filter((i: any) => i.severity === 'info').length,
+                  },
+                };
+              }
+            }
+          } catch (_e) {}
+        }
+        setAuditResult(auditData);
+        onAuditResultChange?.(auditData);
       } else {
         alert(result.error || '审核失败');
       }
@@ -114,6 +146,39 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
       alert(`审核失败: ${(e as Error).message}`);
     } finally {
       setAuditRunning(false);
+    }
+  };
+
+  /** 一键按审核建议自动优化流程图 */
+  const handleAutoOptimize = async () => {
+    if (!auditResult) return;
+    setOptimizing(true);
+    try {
+      const issueTexts = (auditResult.issues || []).map((i: any, idx: number) => `${idx + 1}. [${i.severity}] ${i.message}`);
+      const sugTexts = (auditResult.suggestions || []).map((s: any, idx: number) => `${idx + 1}. ${s}`);
+      const prompt = `请严格按照以下审核问题清单和改进建议，对当前流程图进行全面优化并修复所有缺陷：\n` +
+        `【发现的问题】：\n${issueTexts.join('\n')}\n` +
+        `【优化建议】：\n${sugTexts.join('\n')}\n` +
+        `要求：1. 条件分支必须由决策菱形引出；2. 规范结束节点流转；3. 保持原有业务步骤完整；4. 输出合法纯 JSON。`;
+
+      setRouteBInstruction(prompt);
+      setActiveTab('route-b');
+      setRouteBRunning(true);
+      setRouteBResult(null);
+      setRouteBDiff(null);
+
+      const result = await api.ai.routeB(graphData, prompt);
+      if (result.data?.pages) {
+        handleRouteBResult(result.data as LsdDocument);
+        setRouteBDiff(computeDiff(graphData, result.data as LsdDocument));
+      } else {
+        alert(result.error || 'AI 自动优化失败');
+      }
+    } catch (e) {
+      alert(`自动优化出错: ${(e as Error).message}`);
+    } finally {
+      setOptimizing(false);
+      setRouteBRunning(false);
     }
   };
 
@@ -263,9 +328,9 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
               style={{ ...styles.tab, ...(activeTab === tab ? styles.tabActive : {}) }}
               onClick={() => setActiveTab(tab)}
             >
-              {tab === 'route-a' && '📄 Route A'}
-              {tab === 'route-b' && '✏️ Route B'}
-              {tab === 'audit' && '🔍 AI 审核'}
+              {tab === 'route-a' && '📄 文档出图'}
+              {tab === 'route-b' && '💬 AI 指令改图'}
+              {tab === 'audit' && '🔍 流程质检与审核'}
             </button>
           ))}
         </div>
@@ -294,8 +359,10 @@ export function AiModal({ graphData, onClose, onApplyGraph }: Props) {
           {activeTab === 'audit' && (
             <AuditTab
               running={auditRunning}
+              optimizing={optimizing}
               result={auditResult}
               onAudit={handleAudit}
+              onAutoOptimize={handleAutoOptimize}
             />
           )}
           {((activeTab === 'route-a' && routeAResult) || (activeTab === 'route-b' && routeBResult)) && (
@@ -335,11 +402,11 @@ interface RouteATabProps {
 function RouteATab({ file, setFile, uploading, result, onUpload }: RouteATabProps) {
   return (
     <div>
-      <p style={styles.desc}>上传文档（.txt / .md / .docx），AI 将解析内容并生成流程图。</p>
+      <p style={styles.desc}>上传业务文档或图纸（.pdf / .docx / .md / .txt / 图片），AI 将解析内容并自动生成流程图。</p>
       <div style={styles.uploadArea}>
         <input
           type="file"
-          accept=".txt,.md,.docx"
+          accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.webp"
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           style={styles.fileInput}
         />
@@ -415,11 +482,13 @@ function RouteBTab({ instruction, setInstruction, running, result, diff, onRun }
 
 interface AuditTabProps {
   running: boolean;
+  optimizing?: boolean;
   result: { issues: any[]; summary: any; suggestions: string[] } | null;
   onAudit: () => void;
+  onAutoOptimize?: () => void;
 }
 
-function AuditTab({ running, result, onAudit }: AuditTabProps) {
+function AuditTab({ running, optimizing, result, onAudit, onAutoOptimize }: AuditTabProps) {
   if (!result) {
     return (
       <div>
@@ -479,6 +548,47 @@ function AuditTab({ running, result, onAudit }: AuditTabProps) {
           </ul>
         </div>
       )}
+
+      {/* 质检结果行动栏：一键按建议自动优化 */}
+      <div style={{ display: 'flex', gap: 10, marginTop: 18, borderTop: '1px solid var(--lsd-border)', paddingTop: 16 }}>
+        <button
+          style={{
+            flex: 1,
+            background: 'var(--lsd-accent, #3B82F6)',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 'var(--lsd-radius-sm, 6px)',
+            padding: '10px 16px',
+            fontSize: 14,
+            fontWeight: 600,
+            cursor: running || optimizing ? 'not-allowed' : 'pointer',
+            opacity: running || optimizing ? 0.6 : 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+          }}
+          disabled={running || optimizing}
+          onClick={onAutoOptimize}
+        >
+          {optimizing ? 'AI 正在自动优化修复流程图...' : '✨ 一键按建议自动优化流程图'}
+        </button>
+        <button
+          style={{
+            background: 'transparent',
+            color: 'var(--lsd-text-muted, #64748b)',
+            border: '1px solid var(--lsd-border, #cbd5e1)',
+            borderRadius: 'var(--lsd-radius-sm, 6px)',
+            padding: '10px 14px',
+            fontSize: 13,
+            cursor: running || optimizing ? 'not-allowed' : 'pointer',
+          }}
+          disabled={running || optimizing}
+          onClick={onAudit}
+        >
+          🔄 重新审核
+        </button>
+      </div>
     </div>
   );
 }

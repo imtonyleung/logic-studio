@@ -21,11 +21,12 @@ function resolveStrokeWidth(spec: ShapeSpec): number {
 
 // ── 单形状 → SVG ─────────────────────────────────────────────────────────────
 
-function shapeToSVG(s: ShapeSpec): string {
+function shapeToSVG(s: ShapeSpec, animated?: boolean): string {
   const fill = resolveColor((s as any).fill, 'none');
   const stroke = resolveColor((s as any).stroke, '#94a3b8');
   const sw = resolveStrokeWidth(s as any);
-  const common = ` fill="${fill}" stroke="${stroke}" stroke-width="${sw}"`;
+  const animAttr = animated && s.kind === 'polyline' ? ' class="lsd-edge-flowing" stroke-dasharray="8 6"' : '';
+  const common = ` fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${animAttr}`;
 
   switch (s.kind) {
     case 'rect': {
@@ -109,13 +110,13 @@ function shapeToSVG(s: ShapeSpec): string {
 // ── 节点 → SVG ───────────────────────────────────────────────────────────────
 
 function nodeToSVG(n: NodeDraw): string {
-  return n.shapes.map(shapeToSVG).join('\n');
+  return n.shapes.map((s) => shapeToSVG(s)).join('\n');
 }
 
 // ── 边 → SVG ─────────────────────────────────────────────────────────────────
 
 function edgeToSVG(e: EdgeDraw): string {
-  return e.shapes.map(shapeToSVG).join('\n');
+  return e.shapes.map((s) => shapeToSVG(s, e.animated)).join('\n');
 }
 
 // ── 整页 → SVG ───────────────────────────────────────────────────────────────
@@ -145,6 +146,10 @@ export function pageToSVG(draw: PageDraw, width?: number, height?: number): stri
   const svgH = height ?? Math.ceil(vp.h);
   // viewBox 以页面左上角为 0,0，让导出尺寸与实际内容匹配
   const viewBox = `0 0 ${svgW} ${svgH}`;
+  const hasAnimated = draw.edges.some((e) => e.animated);
+  const styleDefs = hasAnimated
+    ? `  <defs>\n    <style>\n      @keyframes lsdEdgeFlow {\n        from { stroke-dashoffset: 14; }\n        to { stroke-dashoffset: 0; }\n      }\n      .lsd-edge-flowing {\n        stroke-dasharray: 8 6;\n        animation: lsdEdgeFlow 1s linear infinite;\n      }\n    </style>\n  </defs>\n`
+    : '';
   const elements = [
     ...draw.edges.map(edgeToSVG),
     ...draw.nodes.map(nodeToSVG),
@@ -152,6 +157,7 @@ export function pageToSVG(draw: PageDraw, width?: number, height?: number): stri
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${svgW}" height="${svgH}">`,
+    styleDefs +
     `  <rect width="100%" height="100%" fill="#0f172a"/>`,
     `  ${elements}`,
     `</svg>`,

@@ -19,10 +19,17 @@ interface Props {
 }
 
 const LINE_TYPE_LABELS: Record<string, string> = {
-  straight: '直线',
   orthogonal: '折线',
+  straight: '直线',
   bezier: '贝塞尔',
 };
+
+const STROKE_STYLE_OPTIONS: Array<{ key: string; label: string; dashArray: string }> = [
+  { key: 'solid', label: '实线', dashArray: '' },
+  { key: 'dashed', label: '虚线', dashArray: '6,6' },
+  { key: 'dotted', label: '点线', dashArray: '2,3' },
+  { key: 'dashdot', label: '点划线', dashArray: '8,4,2,4' },
+];
 
 const ARROW_LABELS: Record<string, string> = {
   none: '无',
@@ -95,10 +102,15 @@ export function PropertyPanel({
   }, [selectedEdge, onCommand]);
 
   const edgeData = (selectedEdge?.data ?? {}) as Record<string, unknown>;
-  const edgeLineType: string = (edgeData.lsdLineType as string) || 'straight';
+  const edgeLineType: string = (edgeData.lsdLineType as string) || 'orthogonal';
   const edgeArrowhead: string = (edgeData.lsdArrowhead as string) || 'classic';
   const edgeAnimated = Boolean(edgeData.lsdAnimated);
   const edgeColor: string = (selectedEdge?.style?.stroke as string) || '#64748b';
+  const edgeDashRaw: string = ((selectedEdge?.style as any)?.strokeDasharray as string) || '';
+  let edgeStrokeStyle = 'solid';
+  if (edgeDashRaw.includes('8') || edgeDashRaw.includes('6,2')) edgeStrokeStyle = 'dashdot';
+  else if (edgeDashRaw.includes('2,3') || edgeDashRaw.includes('2,2')) edgeStrokeStyle = 'dotted';
+  else if (edgeDashRaw) edgeStrokeStyle = 'dashed';
 
   // 处理拖拽调整宽度
   const handleResize = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -260,6 +272,30 @@ export function PropertyPanel({
               </div>
             )}
 
+            {/* 结构化卡片（card）特有属性：徽章 + 产出标注 */}
+            {selectedNode.type === 'card' && onUpdateNode && (
+              <>
+                <div style={{ marginBottom: 6 }}>
+                  <label style={{ fontSize: 11, color: 'var(--lsd-text-muted)', display: 'block', marginBottom: 2 }}>分类徽章（Badge）</label>
+                  <input
+                    value={(selectedNode.data as any)?.badge?.text || (selectedNode.data as any)?.badge || ''}
+                    placeholder="如: 服务 / 核心 / 输入"
+                    onChange={e => onUpdateNode?.(selectedNode.id, { data: { ...selectedNode.data, badge: e.target.value } })}
+                    style={{ width: '100%', padding: '4px 6px', fontSize: 12, border: '1px solid var(--lsd-border-strong)', borderRadius: 4, boxSizing: 'border-box', background: 'var(--lsd-bg)', color: 'var(--lsd-text)' }}
+                  />
+                </div>
+                <div style={{ marginBottom: 6 }}>
+                  <label style={{ fontSize: 11, color: 'var(--lsd-text-muted)', display: 'block', marginBottom: 2 }}>产出标注（Output）</label>
+                  <input
+                    value={(selectedNode.data as any)?.outputSpec || ''}
+                    placeholder="如: 交付物 / 产出规格"
+                    onChange={e => onUpdateNode?.(selectedNode.id, { data: { ...selectedNode.data, outputSpec: e.target.value } })}
+                    style={{ width: '100%', padding: '4px 6px', fontSize: 12, border: '1px solid var(--lsd-border-strong)', borderRadius: 4, boxSizing: 'border-box', background: 'var(--lsd-bg)', color: 'var(--lsd-text)' }}
+                  />
+                </div>
+              </>
+            )}
+
             {/* 业务信息（2.4.2 数据绑定）：随节点保存/导出，不显示在画布上 */}
             <div style={{ marginTop: 8, borderTop: '1px dashed var(--lsd-border)', paddingTop: 8 }}>
               <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 6, fontWeight: 600 }}>业务信息</div>
@@ -342,8 +378,8 @@ export function PropertyPanel({
             style={{ width: '100%', padding: '4px 6px', fontSize: 12, border: '1px solid var(--lsd-border-strong)', borderRadius: 4, boxSizing: 'border-box', background: 'var(--lsd-bg)', color: 'var(--lsd-text)' }}
           />
 
-          {/* 线型 */}
-          <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 4, marginTop: 8 }}>线型</div>
+          {/* 线条形态（折线 / 直线 / 贝塞尔） */}
+          <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 4, marginTop: 8, fontWeight: 600 }}>线条形态</div>
           <div style={{ display: 'flex', gap: 3 }}>
             {Object.entries(LINE_TYPE_LABELS).map(([key, label]) => (
               <button
@@ -357,6 +393,24 @@ export function PropertyPanel({
                   cursor: 'pointer',
                 }}
               >{label}</button>
+            ))}
+          </div>
+
+          {/* 线型表达（实线 / 虚线 / 点线 / 点划线） */}
+          <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 4, marginTop: 8, fontWeight: 600 }}>线型表达</div>
+          <div style={{ display: 'flex', gap: 3 }}>
+            {STROKE_STYLE_OPTIONS.map((opt) => (
+              <button
+                key={opt.key}
+                onClick={() => handleUpdateEdge({ style: { dashArray: opt.dashArray } })}
+                style={{
+                  flex: 1, padding: '4px 0', fontSize: 11,
+                  border: '1px solid var(--lsd-border-strong)', borderRadius: 4,
+                  background: edgeStrokeStyle === opt.key ? 'var(--lsd-accent)' : 'var(--lsd-bg)',
+                  color: edgeStrokeStyle === opt.key ? '#fff' : 'var(--lsd-text)',
+                  cursor: 'pointer',
+                }}
+              >{opt.label}</button>
             ))}
           </div>
 

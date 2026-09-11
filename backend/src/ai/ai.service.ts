@@ -71,23 +71,41 @@ export interface AiResult<T = any> {
 
 /** System prompt template for each route */
 const SYSTEM_PROMPTS = {
-  'route-a': `你是 Logic Studio (思图) 的 AI 绘图助手。
-你的任务是将用户提供的文档内容（需求说明、流程描述等）自动分析并生成标准流程图。
+  'route-a': `你是 Logic Studio (思图) 的高级业务流程架构师与图表建模专家。
+你的任务是将用户提供的业务流程文档（或导出的流程图文本）精确还原为高质量、详尽完整的流程图数据（LS-IR JSON 格式）。
 
 LS-IR 格式规范：
 - schemaVersion: "1.0"
 - meta: { id, name, createdAt, updatedAt }
-- pages: Array<{ id, name, nodes[], edges[] }>
-- Node: { id, type("process"|"decision"|"terminator"|"database"|"document"|"manualOperation"|"predefinedProcess"), x, y, width, height, label, style }
-- Edge: { id, from, to, label?, style }
-- type 必须是上述枚举值之一
+- pages: Array<{
+    id: string,
+    name: string,
+    lanes?: Array<{ id: string, name: string }>,
+    phases?: Array<{ id: string, name: string }>,
+    nodes: Array<{
+      id: string,
+      type: "process"|"decision"|"terminator"|"database"|"document"|"predefinedProcess",
+      label: string,
+      lane?: string,
+      phase?: string,
+      width?: number,
+      height?: number,
+      style?: object
+    }>,
+    edges: Array<{
+      id: string,
+      from: string,
+      to: string,
+      label?: string
+    }>
+  }>
 
-要求：
-1. 仔细理解文档内容，识别所有步骤、判断节点和结束点
-2. 生成布局合理的流程图（x: 0~800, y: 0~600）
-3. 输出纯 JSON，不要有任何 markdown 包裹或其他文字
-4. 使用有意义的中文标签
-5. 决策节点用菱形，开始/结束用圆角矩形`,
+核心建模原则（必须严格遵守）：
+1. 【详尽完整还原，绝无遗漏】：必须逐一提取文档中出现的每一个业务环节、审批步骤、风险检查、资料核验、财务核销与归档操作，严禁私自删减、抽象或合并为粗略的几个大步骤！
+2. 【角色泳道（lanes）全量提取】：文档中出现的每一个业务主体（如：集团/经纪公司、自保公司-承保经办人、自保公司-再保经办人、自保公司-审核人、自保公司-财务、外部再保人等），必须作为独立的 lane 列出，每个节点必须指定其所属的 lane id。
+3. 【业务阶段（phases）全量提取】：若文档包含阶段划分（如：1、受理需求、2、资料核验... 9、归档等），必须作为独立的 phase 列出，节点指定对应的 phase id。
+4. 【决策分支完整闭环】：所有判断节点（decision，菱形）引出的每一条边，edge.label 必须明确标注条件（如“是/通过”、“否/补充材料/驳回”），若为驳回补充，连线必须闭环连回对应的前置步骤节点！
+5. 【纯净 JSON 输出】：输出合法、标准且无任何 markdown 标记包裹的纯 JSON 数据。`,
 
   'route-b': `你是 Logic Studio (思图) 的 AI 辅助绘图助手。
 用户已经绘制了流程图的草稿或基础版本，你需要根据用户的自然语言指令来修改和完善它。
@@ -195,6 +213,14 @@ export class AIService {
 
   /** 拉取 OpenAI 兼容 /models 列表（供「拉取模型」按钮，不落库） */
   async fetchModels(baseUrl: string, apiKey: string): Promise<string[]> {
+    process.env.NO_PROXY = '*';
+    process.env.no_proxy = '*';
+    delete process.env.HTTP_PROXY;
+    delete process.env.HTTPS_PROXY;
+    delete process.env.http_proxy;
+    delete process.env.https_proxy;
+    process.env.NODE_USE_ENV_PROXY = '0';
+
     const base = (baseUrl || '').trim().replace(/\/+$/, '');
     const key = (apiKey || '').trim();
     if (!base || !key) throw new BadRequestException('请先填写 Base URL 与 API Key 再拉取模型');
@@ -227,6 +253,14 @@ export class AIService {
     apiKey: string,
     config: { baseUrl?: string; model?: string } = {},
   ): Promise<{ ok: true; provider: string; model: string; latencyMs: number }> {
+    process.env.NO_PROXY = '*';
+    process.env.no_proxy = '*';
+    delete process.env.HTTP_PROXY;
+    delete process.env.HTTPS_PROXY;
+    delete process.env.http_proxy;
+    delete process.env.https_proxy;
+    process.env.NODE_USE_ENV_PROXY = '0';
+
     if (!apiKey || apiKey.length < 8) throw new BadRequestException('API Key 太短，至少 8 个字符');
     const providerInstance = AiProviderFactory.create(provider as any, this.configService);
     providerInstance.setCredentials(apiKey, {
@@ -455,7 +489,21 @@ export class AIService {
 
       let auditResult: { issues: any[]; summary: any; suggestions: string[] };
       try {
-        auditResult = JSON.parse(response.text);
+        const cleaned = response.text.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+        const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          auditResult = JSON.parse(jsonMatch[0]);
+        } else {
+          auditResult = JSON.parse(cleaned);
+        }
+        // 保证字段类型健全
+        auditResult.issues = Array.isArray(auditResult.issues) ? auditResult.issues : [];
+        auditResult.suggestions = Array.isArray(auditResult.suggestions) ? auditResult.suggestions : [];
+        auditResult.summary = auditResult.summary || {
+          errors: auditResult.issues.filter(i => i.severity === 'error').length,
+          warnings: auditResult.issues.filter(i => i.severity === 'warning').length,
+          infos: auditResult.issues.filter(i => i.severity === 'info').length,
+        };
       } catch {
         auditResult = { issues: [], summary: { errors: 0, warnings: 0, infos: 0 }, suggestions: [response.text] };
       }
@@ -665,28 +713,21 @@ export class AIService {
 
   private async _recordUsage(userId: string, tokens: number, mode: string, provider: string, model: string): Promise<void> {
     if (!this.db) return;
-    const now = new Date();
-    const month = now.toISOString().slice(0, 7);
-    // 按 provider 差异化定价（USD per 1M tokens）
-    const pricePerToken: Record<string, number> = {
-      openai: 0.00001,       // GPT-4o mini
-      anthropic: 0.000003,   // Claude
-      azure: 0.00001,
-      deepseek: 0.0000005,   // DeepSeek
-      ollama: 0,             // 本地免费
-      custom: 0.00001,
-    };
-    const rate = pricePerToken[provider] ?? 0.00001;
-    await this.db.query(
-      `INSERT INTO user_ai_usage (id, user_id, provider, model, period_month, input_tokens, output_tokens, request_count, estimated_cost, currency, created_at, updated_at)
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 0, 1, $6, 'USD', $7, $8)
-       ON CONFLICT (user_id, provider, period_month) DO UPDATE SET
-         input_tokens = user_ai_usage.input_tokens + $5,
-         request_count = user_ai_usage.request_count + 1,
-         estimated_cost = user_ai_usage.estimated_cost + $6,
-         updated_at = $8`,
-      [userId, provider, model, month, tokens, tokens * rate, now, now],
-    );
+    try {
+      const now = new Date();
+      const month = now.toISOString().slice(0, 7);
+      await this.db.query(
+        `INSERT INTO user_ai_usage (id, user_id, month, tokens_used, request_count, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, 1, $4, $4)
+         ON CONFLICT (user_id, month) DO UPDATE SET
+           tokens_used = user_ai_usage.tokens_used + $3,
+           request_count = user_ai_usage.request_count + 1,
+           updated_at = $4`,
+        [userId, month, tokens || 0, now],
+      );
+    } catch (err) {
+      this.logger.warn(`记录 AI 用量失败（非阻塞）: ${(err as Error).message}`);
+    }
   }
 
   private _summarizeGraph(graph: LsdDocument): string {
@@ -721,21 +762,52 @@ export class AIService {
       pages: (parsed.pages || []).map((page: any, i: number) => ({
         id: page.id || `page-${i}`,
         name: page.name || `页面 ${i + 1}`,
+        lanes: Array.isArray(page.lanes)
+          ? page.lanes
+              .map((l: any, li: number) => {
+                const name = String(l.name || `泳道 ${li + 1}`);
+                // 标准角色 order 归一化（防止大模型随机顺序颠倒）
+                let standardOrder = typeof l.order === 'number' ? l.order : li;
+                if (name.includes('集团') || name.includes('经纪')) standardOrder = 1;
+                else if (name.includes('承保经办')) standardOrder = 2;
+                else if (name.includes('再保经办')) standardOrder = 3;
+                else if (name.includes('审核')) standardOrder = 4;
+                else if (name.includes('财务')) standardOrder = 5;
+                else if (name.includes('外部再保')) standardOrder = 6;
+                return {
+                  id: String(l.id || `lane_${li}`),
+                  name,
+                  order: standardOrder,
+                };
+              })
+              .sort((a: any, b: any) => a.order - b.order)
+          : [],
+        phases: Array.isArray(page.phases)
+          ? page.phases.map((p: any, pi: number) => ({
+              id: String(p.id || `phase_${pi}`),
+              name: String(p.name || `阶段 ${pi + 1}`),
+              order: typeof p.order === 'number' ? p.order : pi,
+            }))
+          : [],
         nodes: (page.nodes || []).map((n: any) => ({
           id: n.id || `n_${Math.random().toString(36).slice(2, 8)}`,
           type: n.type as NodeType,
-          x: n.x || 100 + Math.random() * 400,
-          y: n.y || 100 + Math.random() * 300,
-          width: n.width || 120,
-          height: n.height || 60,
+          x: Number(n.x ?? 100),
+          y: Number(n.y ?? 100),
+          width: Number(n.width ?? 140),
+          height: Number(n.height ?? 60),
           label: n.label || '',
           style: n.style || {},
+          lane: n.lane ? String(n.lane) : undefined,
+          phase: n.phase ? String(n.phase) : undefined,
+          description: n.description ? String(n.description) : undefined,
+          data: n.data || {},
         })),
         edges: (page.edges || []).map((e: any) => ({
           id: e.id || `e_${Math.random().toString(36).slice(2, 8)}`,
           from: e.from,
           to: e.to,
-          label: e.label,
+          label: e.label || '',
           style: e.style || {},
         })),
       })),

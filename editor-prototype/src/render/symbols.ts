@@ -124,8 +124,8 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
     defaultWidth: 40,
     defaultHeight: 44,
   }),
-  // 兼容旧数据（工具栏不展示）
-  def('card', 'rect', { defaultWidth: 140, defaultHeight: 60 }),
+  // 通用结构化资产/流程卡片（Smart Card：带 Badge、参数点阵与产出槽）
+  def('card', 'rect', { radiusRatio: 0.08, defaultWidth: 170, defaultHeight: 84, labelPosition: 'top' }),
   def('tape', 'rect', { defaultWidth: 140, defaultHeight: 60 }),
 
   // ── structure / C4 + UML + ArchiMate ──────────────────────────────────

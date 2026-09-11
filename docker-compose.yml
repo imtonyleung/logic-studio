@@ -88,6 +88,12 @@ services:
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-}
       FRONTEND_URL: https://*
       AI_ENCRYPTION_KEY: ${AI_ENCRYPTION_KEY:?请在 .env 设置 AI_ENCRYPTION_KEY（gen-env.sh 生成）}
+      # 屏蔽宿主机死代理注入，确保外部 LLM 请求直连
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NODE_USE_ENV_PROXY: "0"
     depends_on:
       postgres:
         condition: service_healthy

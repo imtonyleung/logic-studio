@@ -4,6 +4,7 @@ import type { ViewNode, ViewEdge } from '../../bridge/to-view';
 import { nodeToSpecs, edgeToSpecs } from './specs';
 import { createShapeFromSpec } from './specElements';
 import { getCssVar } from '../../utils/theme';
+import { computeSwimlaneLayout, type SwimlaneLayout } from '../swimlane-layout';
 
 export interface NodeMove {
   id: string;
@@ -35,6 +36,12 @@ interface Props {
   onContextMenu?: (info: { pageX: number; pageY: number; x: number; y: number; nodeIds: string[] }) => void;
   /** zr 初始化完成后回调，供外部获取 zr 实例（用于 PNG 导出等） */
   onZrReady?: (zr: zrender.ZRenderType) => void;
+  /** 当前缩放比例（受控） */
+  zoom?: number;
+  /** 当前 X 平移偏移（受控） */
+  originX?: number;
+  /** 当前 Y 平移偏移（受控） */
+  originY?: number;
   /** 缩放变化回调（zoom, originX, originY） */
   onZoomChange?: (zoom: number, originX: number, originY: number) => void;
   /** 平移变化回调（originX, originY） */
@@ -77,6 +84,9 @@ export const CanvasStage = forwardRef(function CanvasStage({
   onNavigatePage,
   onContextMenu,
   onZrReady,
+  zoom = 1,
+  originX = 0,
+  originY = 0,
   onZoomChange,
   onPanChange,
   onSizeChange,
@@ -92,11 +102,22 @@ export const CanvasStage = forwardRef(function CanvasStage({
 }: Props, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const zrRef = useRef<zrender.ZRenderType | null>(null);
+  /** 根视图变换容器组（缩放 zoom 与平移 originX/originY 统一作用于此） */
+  const rootGroupRef = useRef<zrender.Group | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const originXRef = useRef(originX);
+  originXRef.current = originX;
+  const originYRef = useRef(originY);
+  originYRef.current = originY;
+  const isSpacePressedRef = useRef(false);
   const elementsRef = useRef<Map<string, zrender.Element>>(new Map());
   /** node.id → 该节点全部顶层元素（shape/label/badge/子流程 group），拖拽时增量整体平移 */
   const nodeElsRef = useRef<Map<string, zrender.Element[]>>(new Map());
   /** edge.id → 该边全部元素（折线+箭头+跨页导航），拖拽中局部替换相连边 */
   const edgeElsRef = useRef<Map<string, zrender.Element[]>>(new Map());
+  /** 处于流动动画状态的连线元素集合（供全局 RAF 驱动滚动） */
+  const animatingElsRef = useRef<Set<zrender.Element>>(new Set());
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const selectedIdRef = useRef(selectedId);
@@ -167,6 +188,26 @@ export const CanvasStage = forwardRef(function CanvasStage({
     else map.set(key, [el]);
   };
 
+  /** 将图元统一添加到 rootGroup（若未初始化则回退 zr） */
+  const addToStage = (el: zrender.Element | null) => {
+    if (!el) return;
+    if (rootGroupRef.current) {
+      rootGroupRef.current.add(el);
+    } else if (zrRef.current) {
+      zrRef.current.add(el);
+    }
+  };
+
+  /** 从舞台中移除图元 */
+  const removeFromStage = (el: zrender.Element | null) => {
+    if (!el) return;
+    if (rootGroupRef.current) {
+      rootGroupRef.current.remove(el);
+    } else if (zrRef.current) {
+      zrRef.current.remove(el);
+    }
+  };
+
   /** 挂载一条边（shape+箭头 → zr），拖拽局部重建与全量渲染共用保证视觉一致 */
   const mountEdge = (edge: ViewEdge, nodeById: Map<string, ViewNode>) => {
     const zrIns = zrRef.current;
@@ -178,8 +219,11 @@ export const CanvasStage = forwardRef(function CanvasStage({
       if (!el) continue;
       (el as any).attr('id', edge.id);
       (el as any).attr('cursor', 'pointer');
-      if (draw.animated && spec.kind === 'polyline') (el as any).__lsdAnimated = true;
-      zrIns.add(el);
+      if (draw.animated && spec.kind === 'polyline') {
+        (el as any).__lsdAnimated = true;
+        animatingElsRef.current.add(el);
+      }
+      addToStage(el);
       pushElLocal(edgeElsRef.current, edge.id, el);
       if (spec.kind === 'polyline') elementsRef.current.set(edge.id, el);
     }
@@ -195,7 +239,7 @@ export const CanvasStage = forwardRef(function CanvasStage({
         });
         (navIcon as any).attr('cursor', 'pointer');
         navIcon.on('click', () => onNavigatePage?.(draw.targetPageId!));
-        zrIns.add(navIcon);
+        addToStage(navIcon);
         elementsRef.current.set(`${edge.id}-nav`, navIcon);
         pushElLocal(nodeElsRef.current, edge.source, navIcon);
       }
@@ -226,7 +270,7 @@ export const CanvasStage = forwardRef(function CanvasStage({
       };
       const maskEl = createShapeFromSpec(maskSpec);
       if (maskEl) {
-        zrIns.add(maskEl);
+        addToStage(maskEl);
         pushElLocal(nodeElsRef.current, node.id, maskEl);
       }
     }
@@ -242,7 +286,7 @@ export const CanvasStage = forwardRef(function CanvasStage({
       (el as any).attr('id', node.id);
       (el as any).attr('cursor', draggable ? 'grab' : 'pointer');
       (el as { __lsdNodeId?: string }).__lsdNodeId = node.id;
-      zrIns.add(el);
+      addToStage(el);
       elementsRef.current.set(node.id, el);
       pushElLocal(nodeElsRef.current, node.id, el);
     }
@@ -252,7 +296,7 @@ export const CanvasStage = forwardRef(function CanvasStage({
       if (labelEl) {
         (labelEl as any).attr('cursor', draggable ? 'grab' : 'pointer');
         (labelEl as { __lsdNodeId?: string }).__lsdNodeId = node.id;
-        zrIns.add(labelEl);
+        addToStage(labelEl);
         pushElLocal(nodeElsRef.current, node.id, labelEl);
       }
     }
@@ -273,7 +317,7 @@ export const CanvasStage = forwardRef(function CanvasStage({
       });
       (hitBox as any).attr('cursor', draggable ? 'grab' : 'pointer');
       (hitBox as { __lsdNodeId?: string }).__lsdNodeId = node.id;
-      zrIns.add(hitBox);
+      addToStage(hitBox);
       pushElLocal(nodeElsRef.current, node.id, hitBox);
     }
     // 折叠/展开指示器
@@ -294,10 +338,129 @@ export const CanvasStage = forwardRef(function CanvasStage({
       });
       (badge as any).attr('cursor', 'pointer');
       badge.on('click', () => onCollapseToggle?.(node.id));
-      zrIns.add(badge);
+      addToStage(badge);
       elementsRef.current.set(`${node.id}-collapse`, badge);
       // 徽标不打 __lsdNodeId：保留自身折叠点击；随节点组收集（重建时一并清理）
       pushElLocal(nodeElsRef.current, node.id, badge);
+    }
+  };
+
+  /** 绘制泳道与阶段底图（放置于 rootGroup 最底层） */
+  const renderSwimlaneBackground = (layout: SwimlaneLayout) => {
+    const borderColor = getCssVar('--lsd-border', '#334155');
+    const headerBg = getCssVar('--lsd-panel-solid', '#1e293b');
+    const textColor = getCssVar('--lsd-text', '#e2e8f0');
+    const altRowBg = getCssVar('--lsd-panel', '#0f172a');
+
+    // 1. 绘制水平泳道 (Lanes)
+    layout.lanes.forEach((lane, idx) => {
+      // 泳道内容区主体背景（从 x: LANE_HEADER_W 开始向右延伸）
+      const laneBody = new zrender.Rect({
+        shape: {
+          x: lane.content.x,
+          y: lane.content.y,
+          width: lane.content.width,
+          height: lane.content.height,
+        },
+        style: {
+          fill: idx % 2 === 0 ? 'transparent' : altRowBg,
+          stroke: borderColor,
+          lineWidth: 1,
+          lineDash: [4, 4],
+        },
+        silent: true,
+      });
+      addToStage(laneBody);
+
+      // 泳道左侧固定角色铭牌背景（严格锁定在 x: 0 ~ LANE_HEADER_W，绝不再横贯全图正中央）
+      const headerBox = new zrender.Rect({
+        shape: {
+          x: lane.header.x,
+          y: lane.header.y,
+          width: lane.header.width,
+          height: lane.header.height,
+        },
+        style: {
+          fill: headerBg,
+          stroke: borderColor,
+          lineWidth: 1.5,
+        },
+        silent: true,
+      });
+      addToStage(headerBox);
+
+      // 泳道左侧角色文字铭牌（在左侧 150px 宽的立式铭牌内居中自动折行）
+      const headerText = new zrender.Text({
+        style: {
+          text: lane.name,
+          x: lane.header.x + lane.header.width / 2,
+          y: lane.header.y + lane.header.height / 2,
+          fill: textColor,
+          fontSize: 13,
+          fontWeight: 600,
+          align: 'center',
+          verticalAlign: 'middle',
+          width: lane.header.width - 24,
+          overflow: 'break',
+        },
+        silent: true,
+      });
+      addToStage(headerText);
+    });
+
+    // 2. 绘制业务阶段表头与垂直分割线 (Phases)
+    if (layout.phases && layout.phases.length > 0) {
+      layout.phases.forEach((phase) => {
+        // 阶段顶部表头背景（从 x: LANE_HEADER_W 开始向右排布）
+        const phaseHeader = new zrender.Rect({
+          shape: {
+            x: phase.rect.x,
+            y: phase.rect.y,
+            width: phase.rect.width,
+            height: phase.rect.height,
+          },
+          style: {
+            fill: headerBg,
+            stroke: borderColor,
+            lineWidth: 1.2,
+          },
+          silent: true,
+        });
+        addToStage(phaseHeader);
+
+        // 阶段文字
+        const phaseText = new zrender.Text({
+          style: {
+            text: phase.name,
+            x: phase.rect.x + phase.rect.width / 2,
+            y: phase.rect.y + phase.rect.height / 2,
+            fill: textColor,
+            fontSize: 12,
+            fontWeight: 600,
+            align: 'center',
+            verticalAlign: 'middle',
+          },
+          silent: true,
+        });
+        addToStage(phaseText);
+
+        // 阶段垂直贯穿分割虚线（自阶段左边界垂直延伸到底部）
+        const phaseLine = new zrender.Line({
+          shape: {
+            x1: phase.rect.x,
+            y1: phase.rect.y + phase.rect.height,
+            x2: phase.rect.x,
+            y2: layout.height,
+          },
+          style: {
+            stroke: borderColor,
+            lineWidth: 1,
+            lineDash: [3, 3],
+          },
+          silent: true,
+        });
+        addToStage(phaseLine);
+      });
     }
   };
 
@@ -308,16 +471,37 @@ export const CanvasStage = forwardRef(function CanvasStage({
     const currentNodes = nodesRef.current;
     const currentEdges = edgesRef.current;
     zr.clear();
+
+    // 创建根视图变换容器组，统一承载所有图元
+    const rootGroup = new zrender.Group();
+    rootGroupRef.current = rootGroup;
+    rootGroup.attr({
+      scaleX: zoomRef.current ?? 1,
+      scaleY: zoomRef.current ?? 1,
+      x: originXRef.current ?? 0,
+      y: originYRef.current ?? 0,
+    });
+    zr.add(rootGroup);
+
     elementsRef.current.clear();
     nodeElsRef.current.clear();
     edgeElsRef.current.clear();
+    animatingElsRef.current.clear();
+
+    // 1. 最底层：绘制泳道与阶段底图
+    if (lanes && lanes.length > 0) {
+      const layout = computeSwimlaneLayout(currentNodes, lanes, phases);
+      if (layout) {
+        renderSwimlaneBackground(layout);
+      }
+    }
+
     const nodeById = new Map<string, ViewNode>(currentNodes.map((n) => [n.id, n]));
-    // 先边后节点（容器类 zone / boundary 垫底绘制、普通实体节点在上、边在节点下方）
+    // 2. 垫底绘制容器节点与边，实体节点在上
     for (const edge of currentEdges) mountEdge(edge, nodeById);
     const containerNodes = currentNodes.filter((n) => n.type === 'zone' || n.type === 'boundary');
     const regularNodes = currentNodes.filter((n) => n.type !== 'zone' && n.type !== 'boundary');
     for (const node of [...containerNodes, ...regularNodes]) mountNode(node);
-    // 采用同步即时全量重绘，杜绝脏矩形对比机制造成的漏画与“时有时无/不可见”缺陷
     zr.refreshImmediately();
   };
 
@@ -345,10 +529,13 @@ export const CanvasStage = forwardRef(function CanvasStage({
     if (!els || els.length !== draw.shapes.length) {
       // 回退：移除旧元素重建（仅异常时发生）
       const old = edgeElsRef.current.get(edge.id);
-      if (old) for (const o of old) zrIns.remove(o);
+      if (old) for (const o of old) {
+        animatingElsRef.current.delete(o);
+        removeFromStage(o);
+      }
       edgeElsRef.current.delete(edge.id);
       const prevNav = elementsRef.current.get(`${edge.id}-nav`);
-      if (prevNav) zrIns.remove(prevNav);
+      if (prevNav) removeFromStage(prevNav);
       elementsRef.current.delete(edge.id);
       elementsRef.current.delete(`${edge.id}-nav`);
       mountEdge(edge, nodeById);
@@ -431,8 +618,9 @@ export const CanvasStage = forwardRef(function CanvasStage({
     const onDocMouseMove = (ev: MouseEvent) => {
       const d = dragRef.current;
       if (!d) return;
-      const dx = ev.clientX - d.startX;
-      const dy = ev.clientY - d.startY;
+      const curZoom = zoomRef.current ?? 1;
+      const dx = (ev.clientX - d.startX) / curZoom;
+      const dy = (ev.clientY - d.startY) / curZoom;
       if (!d.moved) {
         // 起拖阈值：移动 <4px 视为点击，不产生位移
         if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
@@ -535,8 +723,150 @@ export const CanvasStage = forwardRef(function CanvasStage({
       zr.off('mousedown', onZrMouseDown);
       zr.dispose();
       zrRef.current = null;
+      rootGroupRef.current = null;
     };
   }, []); // 只初始化一次
+
+  // 外部受控 zoom / originX / originY 发生变化时，实时驱动根视图变换组，图元与标尺完全联动
+  useEffect(() => {
+    const rootGroup = rootGroupRef.current;
+    if (!rootGroup) return;
+    rootGroup.attr({
+      scaleX: zoom,
+      scaleY: zoom,
+      x: originX,
+      y: originY,
+    });
+    zrRef.current?.refreshImmediately();
+  }, [zoom, originX, originY]);
+
+  // 监听鼠标滚轮平滑缩放与空格/中键画布自由平移（Pan）
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const curOriginX = originXRef.current ?? 0;
+      const curOriginY = originYRef.current ?? 0;
+
+      // 1. Shift + 滚轮 或 触控板水平滑动：横向快速平移画布（左右快速漫游大图）
+      if (e.shiftKey || (Math.abs(e.deltaX) > 0 && Math.abs(e.deltaX) >= Math.abs(e.deltaY))) {
+        const delta = e.deltaX !== 0 ? e.deltaX : e.deltaY;
+        const nextOriginX = Math.round(curOriginX - delta * 1.2);
+        onPanChange?.(nextOriginX, curOriginY);
+        return;
+      }
+
+      // 2. 普通垂直滚轮：以鼠标当前光标所在点为中心锚定平滑缩放
+      const rect = container.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      const curZoom = zoomRef.current ?? 1;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      const newZoom = Math.max(0.08, Math.min(5.0, Number((curZoom * factor).toFixed(3))));
+
+      const logicX = (mouseX - curOriginX) / curZoom;
+      const logicY = (mouseY - curOriginY) / curZoom;
+
+      const newOriginX = Math.round(mouseX - logicX * newZoom);
+      const newOriginY = Math.round(mouseY - logicY * newZoom);
+
+      onZoomChange?.(newZoom, newOriginX, newOriginY);
+      onPanChange?.(newOriginX, newOriginY);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !isSpacePressedRef.current && (e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'TEXTAREA') {
+        isSpacePressedRef.current = true;
+        container.style.cursor = 'grab';
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        isSpacePressedRef.current = false;
+        container.style.cursor = '';
+      }
+    };
+
+    let isPanning = false;
+    let panMoved = false;
+    let startX = 0;
+    let startY = 0;
+    let startOriginX = 0;
+    let startOriginY = 0;
+
+    const handleMouseDown = (e: MouseEvent) => {
+      // 只要没有击中节点（dragRef.current 为 null），空白处左键(0)、中键(1)、右键(2)或空格键均可直接拖动画布
+      const isTargetNode = Boolean(dragRef.current);
+      if (!isTargetNode) {
+        // 空白处支持左键、中键、右键拖动画布
+        if (e.button === 0 || e.button === 1 || e.button === 2 || isSpacePressedRef.current) {
+          isPanning = true;
+          panMoved = false;
+          startX = e.clientX;
+          startY = e.clientY;
+          startOriginX = originXRef.current ?? 0;
+          startOriginY = originYRef.current ?? 0;
+          container.style.cursor = 'grabbing';
+          if (e.button === 1 || e.button === 2 || isSpacePressedRef.current) {
+            e.preventDefault();
+          }
+        }
+      }
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isPanning) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        panMoved = true;
+      }
+      const nextOriginX = Math.round(startOriginX + dx);
+      const nextOriginY = Math.round(startOriginY + dy);
+      onPanChange?.(nextOriginX, nextOriginY);
+    };
+
+    const handleMouseUp = (e: MouseEvent) => {
+      if (isPanning) {
+        isPanning = false;
+        container.style.cursor = isSpacePressedRef.current ? 'grab' : '';
+        // 如果是点击空白处且没有拖动位移（纯点击），派发取消选中
+        if (!panMoved && e.button === 0) {
+          propsRef.current.onSelect?.(null);
+        }
+      }
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      // 如果右键进行了拖拽平移，阻止弹出系统右键菜单
+      if (panMoved) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    container.addEventListener('mousedown', handleMouseDown);
+    container.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    return () => {
+      container.removeEventListener('wheel', handleWheel);
+      container.removeEventListener('mousedown', handleMouseDown);
+      container.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [onZoomChange, onPanChange]);
 
   // ── ResizeObserver 修复容器尺寸 bug ─────────────────────────────────────
   useEffect(() => {
@@ -562,6 +892,46 @@ export const CanvasStage = forwardRef(function CanvasStage({
   useEffect(() => {
     renderAll();
   }, [nodes, edges, selectedId, selectedIds]);
+
+  // ── 连线流动光效动画帧循环（基于 lineDashOffset 滚动） ─────────────────────────
+  useEffect(() => {
+    let animId: number | null = null;
+    let lastTime = performance.now();
+
+    const loop = (time: number) => {
+      const dt = Math.min((time - lastTime) / 1000, 0.1);
+      lastTime = time;
+      const zr = zrRef.current;
+      const animating = animatingElsRef.current;
+
+      if (zr && animating.size > 0) {
+        // 速度：每秒向前流动 24 像素（对应 8,6 周期即 14px，平滑前进）
+        const offsetDelta = 24 * dt;
+        animating.forEach((el: any) => {
+          if (el && el.style) {
+            const cur = el.style.lineDashOffset ?? 0;
+            el.style.lineDashOffset = (cur - offsetDelta) % 14;
+            el.dirty();
+          }
+        });
+        zr.refreshImmediately();
+      }
+
+      if (animating.size > 0) {
+        animId = requestAnimationFrame(loop);
+      } else {
+        animId = null;
+      }
+    };
+
+    if (animatingElsRef.current.size > 0) {
+      animId = requestAnimationFrame(loop);
+    }
+
+    return () => {
+      if (animId != null) cancelAnimationFrame(animId);
+    };
+  }, [edges]);
 
   // ── 双击事件（折叠/展开） ──────────────────────────────────────────────
   useEffect(() => {

@@ -22,7 +22,7 @@ const SHAPE_CATEGORIES: Record<string, { label: string; types: string[] }> = {
   structure: {
     label: '结构图',
     types: [
-      'svc_frontend', 'svc_backend', 'svc_database', 'svc_cloud', 'svc_security', 'svc_message', 'svc_external', 'zone', 'actor'
+      'svc_frontend', 'svc_backend', 'svc_database', 'svc_cloud', 'svc_security', 'svc_message', 'svc_external', 'card', 'zone', 'actor'
     ]
   },
   sequence: { label: '时序图', types: ['actor', 'lifeline', 'activation', 'combinedFragment', 'destruction'] },
@@ -42,12 +42,12 @@ export const CATEGORY_MAP: Record<string, { label: string; types: string[] }> = 
   all: { label: '所有', types: ALL_SHAPE_TYPES },
 };
 
-/** 连线库分类（与定稿第 2.4 节一致） */
+/** 连线库分类：左侧专注“线条形态与箭头”，虚线/点线等线型表达归位至右侧属性栏 */
 export const CONNECTOR_CATEGORIES: Record<string, { label: string; types: string[] }> = {
-  lineStyle: { label: '线型', types: ['straight', 'orthogonal', 'bezier', 'dashed', 'dotted', 'dashdot'] },
+  lineForm: { label: '形态', types: ['orthogonal', 'straight', 'bezier'] },
   singleArrow: { label: '单向箭头', types: ['classic', 'block', 'circle', 'diamond'] },
   doubleArrow: { label: '双向箭头', types: ['doubleClassic', 'doubleBlock'] },
-  noArrow: { label: '无箭头', types: ['line', 'dashed'] },
+  noArrow: { label: '无箭头', types: ['line'] },
 };
 
 /** 形状中文名称映射字典（借鉴 archify 规范化语义标准，消除长英文强行折行） */
@@ -65,7 +65,7 @@ export const SHAPE_LABELS: Record<string, string> = {
   hexagon: '六边形',
   manualOperation: '人工操作',
   predefinedProcess: '子流程',
-  card: '卡片',
+  card: '结构卡片',
   tape: '磁带',
   entity: '实体',
   relationship: '关系',

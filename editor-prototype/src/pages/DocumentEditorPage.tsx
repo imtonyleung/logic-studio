@@ -132,8 +132,13 @@ export default function DocumentEditorPage() {
     <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--lsd-bg)' }}>
       <FlowchartEditor
         graph={doc.content}
+        docTitle={doc.title}
         onChange={(newContent) => {
-          setDoc((prev) => (prev ? { ...prev, content: newContent } : prev));
+          setDoc((prev) => (prev ? {
+            ...prev,
+            title: newContent?.meta?.name || prev.title,
+            content: newContent,
+          } : prev));
         }}
         readOnly={false}
         onSave={handleSave}

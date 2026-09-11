@@ -1,14 +1,14 @@
 import React, { useState, useRef } from 'react';
-import { importFile, parseMermaidCode, parsePlantUmlCode } from '../utils/importer';
+import { importFile, parseMermaidCode, parsePlantUmlCode, parseDrawioCode } from '../utils/importer';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onImport: (graph: any, title: string) => Promise<void>;
+  onImport: (graph: any, title: string, options?: { isAiImported?: boolean }) => Promise<void>;
 }
 
 type ImportStep = 'source' | 'file' | 'paste';
-type PasteFormat = 'json' | 'mermaid' | 'plantuml';
+type PasteFormat = 'json' | 'drawio' | 'mermaid' | 'plantuml';
 
 export function ImportModal({ isOpen, onClose, onImport }: Props) {
   const [step, setStep] = useState<ImportStep>('source');
@@ -36,14 +36,16 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
     const file = e.target.files?.[0];
     if (!file) return;
     setLoading(true);
+    const isDocOrImage = /\.(pdf|docx|doc|pptx|png|jpg|jpeg|webp)$/i.test(file.name);
     try {
       const graph = await importFile(file);
-      await onImport(graph, graph.title || file.name.replace(/\.[^.]+$/, ''));
+      await onImport(graph, graph.title || file.name.replace(/\.[^.]+$/, ''), { isAiImported: isDocOrImage });
       handleClose();
     } catch (e) {
-      alert('导入失败: ' + (e instanceof Error ? e.message : ''));
+      alert('导入提示: ' + (e instanceof Error ? e.message : ''));
     } finally {
       setLoading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -60,13 +62,17 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
         const json = JSON.parse(text);
         if (!json.nodes && !json.edges) throw new Error('不是有效的流程图格式');
         graph = json;
+      } else if (url.match(/\.(drawio|xml)$/i) || text.includes('mxfile') || text.includes('mxGraphModel')) {
+        graph = parseDrawioCode(text);
       } else if (contentType.includes('text') || url.match(/\.(mmd|mermaid)$/i)) {
         graph = parseMermaidCode(text);
       } else if (contentType.includes('text') || url.match(/\.(puml|plantuml)$/i)) {
         graph = parsePlantUmlCode(text);
       } else {
         // 尝试自动检测
-        if (text.trim().startsWith('flowchart') || text.includes('graph ') || text.includes('sequenceDiagram')) {
+        if (text.includes('mxfile') || text.includes('mxGraphModel')) {
+          graph = parseDrawioCode(text);
+        } else if (text.trim().startsWith('flowchart') || text.includes('graph ') || text.includes('sequenceDiagram')) {
           graph = parseMermaidCode(text);
         } else if (text.trim().startsWith('@startuml')) {
           graph = parsePlantUmlCode(text);
@@ -94,6 +100,8 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
         graph = parseMermaidCode(pastedContent);
       } else if (pasteFormat === 'plantuml') {
         graph = parsePlantUmlCode(pastedContent);
+      } else if (pasteFormat === 'drawio') {
+        graph = parseDrawioCode(pastedContent);
       } else {
         const json = JSON.parse(pastedContent);
         if (!json.nodes && !json.edges) throw new Error('不是有效的流程图格式');
@@ -118,12 +126,11 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
           <button style={styles.closeBtn} onClick={handleClose}>✕</button>
         </div>
 
-        {/* 隐藏的文件输入：常驻渲染于弹窗顶层（勿放入任何条件分支——
-            否则「选择文件」点击时 input 未挂载，ref 为 null，点击无反应） */}
+        {/* 隐藏的文件输入 */}
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json,.lsd,.vsdx,.mmd,.mermaid,.puml,.plantuml"
+          accept=".json,.lsd,.vsdx,.drawio,.xml,.mmd,.mermaid,.puml,.plantuml,.pdf,.docx,.doc,.pptx,.png,.jpg,.jpeg,.webp"
           style={{ display: 'none' }}
           onChange={handleFileSelect}
         />
@@ -136,8 +143,8 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
                 onClick={() => setSource('file')}
               >
                 <span style={styles.sourceIcon}>📁</span>
-                <span style={styles.sourceLabel}>本地文件</span>
-                <span style={styles.sourceDesc}>支持 .lsd, .json, .vsdx</span>
+                <span style={styles.sourceLabel}>工程/文档/图片</span>
+                <span style={styles.sourceDesc}>.lsd, .drawio, .vsdx, PDF, Word</span>
               </button>
               <button
                 style={{ ...styles.sourceBtn, ...(source === 'url' ? styles.sourceBtnActive : {}) }}
@@ -152,8 +159,8 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
                 onClick={() => setSource('paste')}
               >
                 <span style={styles.sourceIcon}>📋</span>
-                <span style={styles.sourceLabel}>粘贴内容</span>
-                <span style={styles.sourceDesc}>粘贴 JSON / Mermaid / PlantUML</span>
+                <span style={styles.sourceLabel}>粘贴代码</span>
+                <span style={styles.sourceDesc}>Mermaid/Drawio/JSON</span>
               </button>
             </div>
 
@@ -194,7 +201,7 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
               <div style={styles.dropZone} onClick={() => fileInputRef.current?.click()}>
                 <span style={styles.dropIcon}>📁</span>
                 <p style={styles.dropText}>点击选择文件或拖拽到此处</p>
-                <p style={styles.dropHint}>支持 .lsd, .json, .vsdx, .mmd, .puml</p>
+                <p style={styles.dropHint}>支持 .lsd, .vsdx, .drawio, .xml, .mmd, .puml</p>
               </div>
             )}
             {source === 'url' && (
@@ -213,7 +220,7 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
               <div style={styles.field}>
                 <label style={styles.label}>内容格式</label>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                  {(['json', 'mermaid', 'plantuml'] as PasteFormat[]).map((fmt) => (
+                  {(['json', 'drawio', 'mermaid', 'plantuml'] as PasteFormat[]).map((fmt) => (
                     <button
                       key={fmt}
                       style={{
@@ -222,7 +229,7 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
                       }}
                       onClick={() => setPasteFormat(fmt)}
                     >
-                      {fmt === 'json' ? 'JSON' : fmt === 'mermaid' ? 'Mermaid' : 'PlantUML'}
+                      {fmt === 'json' ? 'JSON' : fmt === 'drawio' ? 'Draw.io XML' : fmt === 'mermaid' ? 'Mermaid' : 'PlantUML'}
                     </button>
                   ))}
                 </div>
@@ -236,6 +243,8 @@ export function ImportModal({ isOpen, onClose, onImport }: Props) {
                       ? 'flowchart TD\n  A[开始] --> B{判断}\n  B -->|是| C[处理]\n  B -->|否| D[结束]'
                       : pasteFormat === 'plantuml'
                       ? '@startuml\nstart\n:开始;\nif (判断) then (是)\n  :处理;\nelse (否)\n  :结束;\nendif\nenduml'
+                      : pasteFormat === 'drawio'
+                      ? '<mxfile><diagram>...<mxGraphModel>...</mxGraphModel>...</diagram></mxfile>'
                       : '{"nodes": [...], "edges": [...]}'
                   }
                   autoFocus
