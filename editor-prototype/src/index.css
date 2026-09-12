@@ -35,18 +35,18 @@
 }
 
 /* ============================================
-   深色主题（默认）
+   深色主题：玄墨（古法歙砚正玄墨）
    ============================================ */
 :root,
 [data-theme='dark'] {
   /* 基础 */
-  --lsd-bg: #0b1220;
-  --lsd-panel: rgba(19, 28, 46, 0.55);
-  --lsd-panel-solid: #131c2e;
-  --lsd-text: #e6edf3;
-  --lsd-text-muted: #8493a6;
-  --lsd-border: #1e2a40;
-  --lsd-border-strong: #334b6e;
+  --lsd-bg: #121316;
+  --lsd-panel: rgba(26, 28, 32, 0.72);
+  --lsd-panel-solid: #1a1c20;
+  --lsd-text: #eceae5;
+  --lsd-text-muted: #93918c;
+  --lsd-border: #26282e;
+  --lsd-border-strong: #3c3f47;
 
   /* 语义色 — 描边 */
   --lsd-sem-frontend: #5fb7c4;
@@ -67,10 +67,10 @@
   --lsd-sem-external-fill: rgba(132, 147, 166, 0.14);
 
   /* 阴影（4 阶） */
-  --lsd-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 1px rgba(0, 0, 0, 0.2);
-  --lsd-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.35), 0 2px 4px -2px rgba(0, 0, 0, 0.25);
-  --lsd-shadow-lg: 0 10px 25px -3px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.3);
-  --lsd-shadow-xl: 0 20px 50px -8px rgba(0, 0, 0, 0.45);
+  --lsd-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 1px rgba(0, 0, 0, 0.25);
+  --lsd-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+  --lsd-shadow-lg: 0 10px 25px -3px rgba(0, 0, 0, 0.45), 0 4px 8px -4px rgba(0, 0, 0, 0.35);
+  --lsd-shadow-xl: 0 20px 50px -8px rgba(0, 0, 0, 0.5);
 
   /* 渐变起止色（配合 linear-gradient() 使用，from 即语义色） */
   --lsd-grd-frontend-from: #5fb7c4;
@@ -87,8 +87,8 @@
   --lsd-grd-message-to: #e8b992;
   --lsd-grd-external-from: #8493a6;
   --lsd-grd-external-to: #a3b0c0;
-  --lsd-grd-panel-from: #131c2e;
-  --lsd-grd-panel-to: #1e2a40;
+  --lsd-grd-panel-from: #1a1c20;
+  --lsd-grd-panel-to: #26282e;
 
   /* 透明度 */
   --lsd-opacity-hover: 0.1;
@@ -100,26 +100,26 @@
   /* 兼容旧变量名（过渡期） */
   --lsd-primary: #5fb7c4;
   --lsd-secondary: #6fb89a;
-  --lsd-background: #0b1220;
-  --lsd-surface: #131c2e;
-  --lsd-text-old: #e6edf3;
-  --lsd-text-muted-old: #8493a6;
-  --lsd-border-old: #1e2a40;
+  --lsd-background: #121316;
+  --lsd-surface: #1a1c20;
+  --lsd-text-old: #eceae5;
+  --lsd-text-muted-old: #93918c;
+  --lsd-border-old: #26282e;
   --lsd-accent: #5fb7c4;
 }
 
 /* ============================================
-   浅色主题
+   浅色主题：米白（现代微温净白）
    ============================================ */
 [data-theme='light'] {
   /* 基础 */
-  --lsd-bg: #f2f4f7;
-  --lsd-panel: rgba(255, 255, 255, 0.72);
+  --lsd-bg: #f7f5f0;
+  --lsd-panel: rgba(255, 255, 255, 0.82);
   --lsd-panel-solid: #ffffff;
-  --lsd-text: #1f2733;
-  --lsd-text-muted: #5c6b7e;
-  --lsd-border: #d8dee6;
-  --lsd-border-strong: #aeb9c6;
+  --lsd-text: #23272e;
+  --lsd-text-muted: #64748b;
+  --lsd-border: #e3dfd7;
+  --lsd-border-strong: #c8c2b7;
 
   /* 语义色 — 描边（浅色加深，换深度不换色相） */
   --lsd-sem-frontend: #3e8c97;
@@ -140,12 +140,12 @@
   --lsd-sem-external-fill: rgba(92, 107, 126, 0.1);
 
   /* 阴影（4 阶） */
-  --lsd-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 1px rgba(0, 0, 0, 0.04);
-  --lsd-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
-  --lsd-shadow-lg: 0 10px 25px -3px rgba(0, 0, 0, 0.1), 0 4px 8px -4px rgba(0, 0, 0, 0.06);
-  --lsd-shadow-xl: 0 20px 50px -8px rgba(0, 0, 0, 0.12);
+  --lsd-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 1px rgba(0, 0, 0, 0.03);
+  --lsd-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -2px rgba(0, 0, 0, 0.04);
+  --lsd-shadow-lg: 0 10px 25px -3px rgba(0, 0, 0, 0.09), 0 4px 8px -4px rgba(0, 0, 0, 0.05);
+  --lsd-shadow-xl: 0 20px 50px -8px rgba(0, 0, 0, 0.11);
 
-  /* 渐变起止色（配合 linear-gradient() 使用，from 即语义色） */
+  /* 渐变起止色 */
   --lsd-grd-frontend-from: #3e8c97;
   --lsd-grd-frontend-to: #6aacb5;
   --lsd-grd-backend-from: #4e8e74;
@@ -161,7 +161,7 @@
   --lsd-grd-external-from: #5c6b7e;
   --lsd-grd-external-to: #7e8b9c;
   --lsd-grd-panel-from: #ffffff;
-  --lsd-grd-panel-to: #f2f4f7;
+  --lsd-grd-panel-to: #f7f5f0;
 
   /* 透明度 */
   --lsd-opacity-hover: 0.08;
@@ -170,15 +170,161 @@
   --lsd-opacity-mask: 0.55;
   --lsd-opacity-overlay: 0.85;
 
-  /* 兼容旧变量名（过渡期） */
+  /* 兼容变量 */
   --lsd-primary: #3e8c97;
   --lsd-secondary: #4e8e74;
-  --lsd-background: #f2f4f7;
+  --lsd-background: #f7f5f0;
   --lsd-surface: #ffffff;
-  --lsd-text-old: #1f2733;
-  --lsd-text-muted-old: #5c6b7e;
-  --lsd-border-old: #d8dee6;
+  --lsd-text-old: #23272e;
+  --lsd-text-muted-old: #64748b;
+  --lsd-border-old: #e3dfd7;
   --lsd-accent: #3e8c97;
+}
+
+/* ============================================
+   浅色主题：绢纸（古卷宣纸微黄暖帛）
+   ============================================ */
+[data-theme='silk'] {
+  /* 基础 */
+  --lsd-bg: #f4efe6;
+  --lsd-panel: rgba(250, 248, 243, 0.85);
+  --lsd-panel-solid: #faf8f3;
+  --lsd-text: #2b2620;
+  --lsd-text-muted: #786f64;
+  --lsd-border: #e5dfc9;
+  --lsd-border-strong: #cfc6a9;
+
+  /* 语义色 — 描边（古意墨彩） */
+  --lsd-sem-frontend: #3f7a76;
+  --lsd-sem-backend: #49785c;
+  --lsd-sem-database: #6b649e;
+  --lsd-sem-security: #a8586b;
+  --lsd-sem-cloud: #a87e35;
+  --lsd-sem-message: #a86538;
+  --lsd-sem-external: #786f64;
+
+  /* 语义色 — 淡填充 */
+  --lsd-sem-frontend-fill: rgba(63, 122, 118, 0.12);
+  --lsd-sem-backend-fill: rgba(73, 120, 92, 0.12);
+  --lsd-sem-database-fill: rgba(107, 100, 158, 0.12);
+  --lsd-sem-security-fill: rgba(168, 88, 107, 0.12);
+  --lsd-sem-cloud-fill: rgba(168, 126, 53, 0.12);
+  --lsd-sem-message-fill: rgba(168, 101, 56, 0.12);
+  --lsd-sem-external-fill: rgba(120, 111, 100, 0.12);
+
+  /* 阴影（4 阶） */
+  --lsd-shadow-sm: 0 1px 2px rgba(43, 38, 32, 0.05), 0 1px 1px rgba(43, 38, 32, 0.03);
+  --lsd-shadow-md: 0 4px 6px -1px rgba(43, 38, 32, 0.07), 0 2px 4px -2px rgba(43, 38, 32, 0.04);
+  --lsd-shadow-lg: 0 10px 25px -3px rgba(43, 38, 32, 0.08), 0 4px 8px -4px rgba(43, 38, 32, 0.05);
+  --lsd-shadow-xl: 0 20px 50px -8px rgba(43, 38, 32, 0.1);
+
+  /* 渐变起止色 */
+  --lsd-grd-frontend-from: #3f7a76;
+  --lsd-grd-frontend-to: #629c98;
+  --lsd-grd-backend-from: #49785c;
+  --lsd-grd-backend-to: #6e9e81;
+  --lsd-grd-database-from: #6b649e;
+  --lsd-grd-database-to: #8e87c0;
+  --lsd-grd-security-from: #a8586b;
+  --lsd-grd-security-to: #c88090;
+  --lsd-grd-cloud-from: #a87e35;
+  --lsd-grd-cloud-to: #c8a25c;
+  --lsd-grd-message-from: #a86538;
+  --lsd-grd-message-to: #c88c62;
+  --lsd-grd-external-from: #786f64;
+  --lsd-grd-external-to: #9c9285;
+  --lsd-grd-panel-from: #faf8f3;
+  --lsd-grd-panel-to: #f4efe6;
+
+  /* 透明度 */
+  --lsd-opacity-hover: 0.08;
+  --lsd-opacity-active: 0.12;
+  --lsd-opacity-disabled: 0.38;
+  --lsd-opacity-mask: 0.55;
+  --lsd-opacity-overlay: 0.85;
+
+  /* 兼容变量 */
+  --lsd-primary: #3f7a76;
+  --lsd-secondary: #49785c;
+  --lsd-background: #f4efe6;
+  --lsd-surface: #faf8f3;
+  --lsd-text-old: #2b2620;
+  --lsd-text-muted-old: #786f64;
+  --lsd-border-old: #e5dfc9;
+  --lsd-accent: #3f7a76;
+}
+
+/* ============================================
+   浅色主题：竹青（淡竹青白护眼舒缓）
+   ============================================ */
+[data-theme='bamboo'] {
+  /* 基础 */
+  --lsd-bg: #edf3ee;
+  --lsd-panel: rgba(246, 250, 247, 0.85);
+  --lsd-panel-solid: #f6faf7;
+  --lsd-text: #1d2b22;
+  --lsd-text-muted: #5b7062;
+  --lsd-border: #d2dfd5;
+  --lsd-border-strong: #b5c7ba;
+
+  /* 语义色 — 描边（翠竹松针彩） */
+  --lsd-sem-frontend: #2e7d59;
+  --lsd-sem-backend: #3b8260;
+  --lsd-sem-database: #62649b;
+  --lsd-sem-security: #9e5264;
+  --lsd-sem-cloud: #9e762c;
+  --lsd-sem-message: #9e5e32;
+  --lsd-sem-external: #5b7062;
+
+  /* 语义色 — 淡填充 */
+  --lsd-sem-frontend-fill: rgba(46, 125, 89, 0.11);
+  --lsd-sem-backend-fill: rgba(59, 130, 96, 0.11);
+  --lsd-sem-database-fill: rgba(98, 100, 155, 0.11);
+  --lsd-sem-security-fill: rgba(158, 82, 100, 0.11);
+  --lsd-sem-cloud-fill: rgba(158, 118, 44, 0.11);
+  --lsd-sem-message-fill: rgba(158, 94, 50, 0.11);
+  --lsd-sem-external-fill: rgba(91, 112, 98, 0.11);
+
+  /* 阴影（4 阶） */
+  --lsd-shadow-sm: 0 1px 2px rgba(29, 43, 34, 0.05), 0 1px 1px rgba(29, 43, 34, 0.03);
+  --lsd-shadow-md: 0 4px 6px -1px rgba(29, 43, 34, 0.07), 0 2px 4px -2px rgba(29, 43, 34, 0.04);
+  --lsd-shadow-lg: 0 10px 25px -3px rgba(29, 43, 34, 0.08), 0 4px 8px -4px rgba(29, 43, 34, 0.05);
+  --lsd-shadow-xl: 0 20px 50px -8px rgba(29, 43, 34, 0.1);
+
+  /* 渐变起止色 */
+  --lsd-grd-frontend-from: #2e7d59;
+  --lsd-grd-frontend-to: #4fa881;
+  --lsd-grd-backend-from: #3b8260;
+  --lsd-grd-backend-to: #61ad88;
+  --lsd-grd-database-from: #62649b;
+  --lsd-grd-database-to: #888abd;
+  --lsd-grd-security-from: #9e5264;
+  --lsd-grd-security-to: #c27889;
+  --lsd-grd-cloud-from: #9e762c;
+  --lsd-grd-cloud-to: #c29c54;
+  --lsd-grd-message-from: #9e5e32;
+  --lsd-grd-message-to: #c2845a;
+  --lsd-grd-external-from: #5b7062;
+  --lsd-grd-external-to: #7e9485;
+  --lsd-grd-panel-from: #f6faf7;
+  --lsd-grd-panel-to: #edf3ee;
+
+  /* 透明度 */
+  --lsd-opacity-hover: 0.08;
+  --lsd-opacity-active: 0.12;
+  --lsd-opacity-disabled: 0.38;
+  --lsd-opacity-mask: 0.55;
+  --lsd-opacity-overlay: 0.85;
+
+  /* 兼容变量 */
+  --lsd-primary: #2e7d59;
+  --lsd-secondary: #3b8260;
+  --lsd-background: #edf3ee;
+  --lsd-surface: #f6faf7;
+  --lsd-text-old: #1d2b22;
+  --lsd-text-muted-old: #5b7062;
+  --lsd-border-old: #d2dfd5;
+  --lsd-accent: #2e7d59;
 }
 
 /* ============================================

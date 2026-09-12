@@ -129,6 +129,8 @@ export const CanvasStage = forwardRef(function CanvasStage({
   const dragJustEndedRef = useRef(false);
   /** 刚刚在 mouseup 阶段完成单选的节点 ID，防止紧随其后的 zr.on('click') 因图元重建误判定为空白取消选中 */
   const lastClickedNodeIdRef = useRef<string | null>(null);
+  /** 刚刚点击选中的连线 ID，防止紧随其后的空白画布事件误取消连线选中 */
+  const lastClickedEdgeIdRef = useRef<string | null>(null);
   /** 节点拖拽状态（v5 脏矩形增量：drift 平移节点元素 + setShape 重路由相连边，零重建） */
   const dragRef = useRef<null | {
     nodeId: string;
@@ -212,13 +214,24 @@ export const CanvasStage = forwardRef(function CanvasStage({
   const mountEdge = (edge: ViewEdge, nodeById: Map<string, ViewNode>) => {
     const zrIns = zrRef.current;
     if (!zrIns) return;
+    const isSelected = selectedIdsRef.current.includes(edge.id) || edge.id === selectedIdRef.current;
+    const colorSelected = getCssVar('--lsd-accent', '#5fb7c4');
     const draw = edgeToSpecs(edge, nodeById);
     if (!draw) return;
     for (const spec of draw.shapes) {
-      const el = createShapeFromSpec(spec);
+      const shapeSpec = isSelected
+        ? {
+            ...spec,
+            stroke: (spec as any).stroke ? colorSelected : (spec as any).stroke,
+            fill: (spec as any).fill && (spec as any).fill !== 'none' && (spec as any).fill !== 'transparent' ? colorSelected : (spec as any).fill,
+            lineWidth: (spec as any).lineWidth ? (spec as any).lineWidth + 1.5 : 3.5,
+          }
+        : spec;
+      const el = createShapeFromSpec(shapeSpec);
       if (!el) continue;
       (el as any).attr('id', edge.id);
       (el as any).attr('cursor', 'pointer');
+      (el as { __lsdEdgeId?: string }).__lsdEdgeId = edge.id;
       if (draw.animated && spec.kind === 'polyline') {
         (el as any).__lsdAnimated = true;
         animatingElsRef.current.add(el);
@@ -515,6 +528,16 @@ export const CanvasStage = forwardRef(function CanvasStage({
     return null;
   };
 
+  /** 命中元素沿 parent 链向上找所属连线 */
+  const resolveEdgeId = (target: unknown): string | null => {
+    let el = target as (zrender.Element & { __lsdEdgeId?: string }) | null | undefined;
+    while (el) {
+      if (el.__lsdEdgeId) return el.__lsdEdgeId;
+      el = el.parent as (zrender.Element & { __lsdEdgeId?: string }) | null | undefined;
+    }
+    return null;
+  };
+
   /**
    * 原地更新一条边的几何（拖拽重路由用）：按 nodeById 重算路由 spec，setShape 更新既有元素
    * （polyline/polygon/ellipse 点与位置），不 remove/add、不重建 → 脏矩形只重绘该边区域。
@@ -597,17 +620,21 @@ export const CanvasStage = forwardRef(function CanvasStage({
         lastClickedNodeIdRef.current = null;
         return;
       }
+      if (lastClickedEdgeIdRef.current) {
+        lastClickedEdgeIdRef.current = null;
+        return;
+      }
       const nid = resolveNodeId(e?.target);
       if (nid) {
         propsRef.current.onSelect?.(nid);
         return;
       }
-      const targetId = (e.target as any)?._id || (e.target as any)?.attr('id');
-      if (targetId) {
-        propsRef.current.onSelect?.(targetId);
-      } else {
-        propsRef.current.onSelect?.(null);
+      const eid = resolveEdgeId(e?.target);
+      if (eid) {
+        propsRef.current.onSelect?.(eid);
+        return;
       }
+      propsRef.current.onSelect?.(null);
     });
 
     // ── 节点拖拽（v5 增量）：起拖 → 节点元素 drift 平移 + 相连边 setShape 重路由 → mouseup 提交 ──
@@ -687,6 +714,12 @@ export const CanvasStage = forwardRef(function CanvasStage({
     };
     const onZrMouseDown = (e: any) => {
       if (propsRef.current.readOnly) return;
+      const edgeId = resolveEdgeId(e?.target);
+      if (edgeId) {
+        lastClickedEdgeIdRef.current = edgeId;
+        propsRef.current.onSelect?.(edgeId);
+        return;
+      }
       const nodeId = resolveNodeId(e?.target);
       if (!nodeId) return;
       const node = nodesRef.current.find((n) => n.id === nodeId);
@@ -799,9 +832,9 @@ export const CanvasStage = forwardRef(function CanvasStage({
     let startOriginY = 0;
 
     const handleMouseDown = (e: MouseEvent) => {
-      // 只要没有击中节点（dragRef.current 为 null），空白处左键(0)、中键(1)、右键(2)或空格键均可直接拖动画布
-      const isTargetNode = Boolean(dragRef.current);
-      if (!isTargetNode) {
+      // 只要没有击中节点或连线（dragRef/lastClickedEdgeId/lastClickedNodeId 均为空），空白处左键(0)、中键(1)、右键(2)或空格键才拖动画布
+      const isTargetHit = Boolean(dragRef.current) || Boolean(lastClickedEdgeIdRef.current) || Boolean(lastClickedNodeIdRef.current);
+      if (!isTargetHit) {
         // 空白处支持左键、中键、右键拖动画布
         if (e.button === 0 || e.button === 1 || e.button === 2 || isSpacePressedRef.current) {
           isPanning = true;
@@ -834,8 +867,8 @@ export const CanvasStage = forwardRef(function CanvasStage({
       if (isPanning) {
         isPanning = false;
         container.style.cursor = isSpacePressedRef.current ? 'grab' : '';
-        // 如果是点击空白处且没有拖动位移（纯点击），派发取消选中
-        if (!panMoved && e.button === 0) {
+        // 确保纯点击空白处且没有命中任何图元时才取消选中
+        if (!panMoved && e.button === 0 && !lastClickedEdgeIdRef.current && !lastClickedNodeIdRef.current) {
           propsRef.current.onSelect?.(null);
         }
       }

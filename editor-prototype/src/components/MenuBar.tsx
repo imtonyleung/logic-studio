@@ -24,6 +24,8 @@ interface Props {
   /** 历史是否禁用（如只读） */
   onHistoryDisabled?: boolean;
   /** ── 撤销/重做 ── */
+  canUndo?: boolean;
+  canRedo?: boolean;
   onUndo: () => void;
   onRedo: () => void;
   /** ── 工具模式 ── */
@@ -37,14 +39,18 @@ interface Props {
   onAlign: (dir: AlignDirection) => void;
   onDistribute: (dir: DistributeDirection) => void;
   /** ── 格式 ── */
+  isFormatBrushing?: boolean;
   onFormatBrush?: () => void;
   onClearFormat?: () => void;
+  hasGroupSelected?: boolean;
   onCombine?: () => void;
   onUngroup?: () => void;
   /** ── 视图 ── */
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onFit?: () => void;
+  zoomPercent?: number;
+  onResetZoom?: () => void;
   gridVisible?: boolean;
   onToggleGrid?: () => void;
   /** ── 校验 ── */
@@ -56,6 +62,7 @@ interface Props {
   onThemeChange?: (mode: ThemeMode) => void;
   /** ── 校验行右端 ── */
   docTitle?: string;
+  readOnly?: boolean;
 }
 
 /** 第一行默认分组顺序 */
@@ -75,6 +82,8 @@ export function MenuBar({
   onExport,
   onHistory,
   onHistoryDisabled,
+  canUndo = false,
+  canRedo = false,
   onUndo,
   onRedo,
   activeTool,
@@ -84,13 +93,17 @@ export function MenuBar({
   selectionCount = 0,
   onAlign,
   onDistribute,
+  isFormatBrushing = false,
   onFormatBrush,
   onClearFormat,
+  hasGroupSelected = false,
   onCombine,
   onUngroup,
   onZoomIn,
   onZoomOut,
   onFit,
+  zoomPercent = 100,
+  onResetZoom,
   gridVisible,
   onToggleGrid,
   onSystemCheck,
@@ -99,15 +112,44 @@ export function MenuBar({
   themeMode,
   onThemeChange,
   docTitle,
+  readOnly = false,
 }: Props) {
-  // 分组顺序状态（支持拖拽重排）
-  const [row1Order, setRow1Order] = React.useState<GroupId[]>(ROW1_DEFAULT);
-  const [row2Order, setRow2Order] = React.useState<GroupId[]>(ROW2_DEFAULT);
+  // 分组顺序状态（支持拖拽重排 + localStorage 持久化）
+  const [row1Order, setRow1Order] = React.useState<GroupId[]>(() => {
+    try {
+      const saved = localStorage.getItem('lsd_toolbar_order_row1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return ROW1_DEFAULT;
+  });
+
+  const [row2Order, setRow2Order] = React.useState<GroupId[]>(() => {
+    try {
+      const saved = localStorage.getItem('lsd_toolbar_order_row2');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return ROW2_DEFAULT;
+  });
+
   const [templateOpen, setTemplateOpen] = React.useState(false);
   const [dragOverGroupId, setDragOverGroupId] = React.useState<string | null>(null);
   /** 正在拖拽的分组所属行（state：拖拽期间把另一条空行临时显示为可放置的空槽） */
   const [dragSourceRow, setDragSourceRow] = React.useState<'row1' | 'row2' | null>(null);
   const dragSourceRef = React.useRef<{ row: 'row1' | 'row2'; id: GroupId } | null>(null);
+
+  // 持久化保存
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('lsd_toolbar_order_row1', JSON.stringify(row1Order));
+      localStorage.setItem('lsd_toolbar_order_row2', JSON.stringify(row2Order));
+    } catch {}
+  }, [row1Order, row2Order]);
 
   // 点击外部关闭下拉
   React.useEffect(() => {
@@ -237,15 +279,21 @@ export function MenuBar({
         key={id}
         className="group"
         style={groupStyle}
-        draggable
-        onDragStart={handleDragStart(row, id)}
-        onDragEnd={handleDragEnd}
         onDragOver={handleGroupDragOver}
         onDragEnter={handleGroupDragEnter(id)}
         onDragLeave={handleGroupDragLeave}
         onDrop={handleGroupDrop(row, id)}
       >
-        <span className="group-grip" style={styles.grip}>⠿</span>
+        <span
+          className="group-grip"
+          style={styles.grip}
+          draggable
+          onDragStart={handleDragStart(row, id)}
+          onDragEnd={handleDragEnd}
+          title="按住拖拽调整此分组位置"
+        >
+          ⠿
+        </span>
         {content}
       </div>
     );
@@ -288,12 +336,12 @@ export function MenuBar({
                     <span style={styles.tplArrow}>›</span>
                     <div className="tpl-sub" style={styles.tplSub}>
                       <div style={styles.tplSubTitle}>流程图模板</div>
-                      <button style={styles.tplSubItem} onClick={() => onCreateFromTemplate?.({ type: 'flowchart', title: '基础流程图' })}>基础流程图</button>
-                      <button style={styles.tplSubItem} onClick={() => onCreateFromTemplate?.({ type: 'flowchart', title: '复杂流程图' })}>复杂流程图</button>
+                      <button style={styles.tplSubItem} onClick={() => { onCreateFromTemplate?.({ type: 'flowchart', title: '基础流程图' }); setTemplateOpen(false); }}>基础流程图</button>
+                      <button style={styles.tplSubItem} onClick={() => { onCreateFromTemplate?.({ type: 'flowchart', title: '复杂流程图' }); setTemplateOpen(false); }}>复杂流程图</button>
                     </div>
                   </div>
 
-                  <button style={styles.tplItem} onClick={() => onCreateFromTemplate?.({ type: 'structure', title: '结构图' })}>
+                  <button style={styles.tplItem} onClick={() => { onCreateFromTemplate?.({ type: 'structure', title: '结构图' }); setTemplateOpen(false); }}>
                     <span style={styles.tplIcon}>
                       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                         <rect x="5" y="3" width="14" height="5" rx="1"/><rect x="2" y="14" width="6" height="7" rx="1"/>
@@ -306,7 +354,7 @@ export function MenuBar({
                     </span>
                   </button>
 
-                  <button style={styles.tplItem} onClick={() => onCreateFromTemplate?.({ type: 'sequence', title: '时序图' })}>
+                  <button style={styles.tplItem} onClick={() => { onCreateFromTemplate?.({ type: 'sequence', title: '时序图' }); setTemplateOpen(false); }}>
                     <span style={styles.tplIcon}>
                       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                         <rect x="2" y="3" width="20" height="4" rx="1"/><rect x="2" y="17" width="20" height="4" rx="1"/>
@@ -320,7 +368,7 @@ export function MenuBar({
                     </span>
                   </button>
 
-                  <button style={styles.tplItem} onClick={() => onCreateFromTemplate?.({ type: 'stateMachine', title: '状态机' })}>
+                  <button style={styles.tplItem} onClick={() => { onCreateFromTemplate?.({ type: 'stateMachine', title: '状态机' }); setTemplateOpen(false); }}>
                     <span style={styles.tplIcon}>
                       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                         <circle cx="6" cy="6" r="3.2"/><circle cx="18" cy="12" r="3.2"/><circle cx="6" cy="18" r="3.2"/>
@@ -335,19 +383,38 @@ export function MenuBar({
                 </div>
               )}
             </div>
-            <button style={styles.btn} onClick={onNew} title="新建">
+            <button style={styles.btn} onClick={onNew} title="新建 (空白流程图)">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
               </svg>
               <span style={styles.label}>新建</span>
             </button>
-            <button style={{ ...styles.btn, color: 'var(--lsd-accent)' }} onClick={onSave} disabled={onSaving} title="保存 (Ctrl+S)">
+            <button
+              style={{
+                ...styles.btn,
+                color: readOnly ? 'var(--lsd-text-muted)' : 'var(--lsd-accent)',
+                opacity: readOnly ? 0.35 : 1,
+                cursor: readOnly ? 'not-allowed' : 'pointer',
+              }}
+              onClick={onSave}
+              disabled={readOnly || onSaving}
+              title={readOnly ? '只读模式（未获得独占编辑锁）' : '保存 (Ctrl+S)'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
               </svg>
               <span style={styles.label}>{onSaving ? '保存中...' : '保存'}</span>
             </button>
-            <button style={styles.btn} onClick={onImport} title="导入">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: readOnly ? 0.35 : 1,
+                cursor: readOnly ? 'not-allowed' : 'pointer',
+              }}
+              onClick={readOnly ? undefined : onImport}
+              disabled={readOnly}
+              title={readOnly ? '只读模式无法导入' : '导入 (LSD / Mermaid / PlantUML)'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
@@ -360,7 +427,16 @@ export function MenuBar({
               <span style={styles.label}>导出</span>
             </button>
             {onHistory && (
-              <button style={styles.btn} onClick={onHistory} disabled={onHistoryDisabled} title="版本历史 / 回滚 / 对比 / 审计（M6.2）">
+              <button
+                style={{
+                  ...styles.btn,
+                  opacity: onHistoryDisabled ? 0.35 : 1,
+                  cursor: onHistoryDisabled ? 'not-allowed' : 'pointer',
+                }}
+                onClick={onHistory}
+                disabled={onHistoryDisabled}
+                title="版本历史 / 回滚 / 对比 / 审计（M6.2）"
+              >
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>
                 </svg>
@@ -378,15 +454,35 @@ export function MenuBar({
       case 'undo':
         return wrap(
           <>
-            <button style={styles.btn} onClick={onUndo} title="撤销 (Ctrl+Z)">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: canUndo ? 1 : 0.35,
+                cursor: canUndo ? 'pointer' : 'not-allowed',
+              }}
+              onClick={onUndo}
+              disabled={!canUndo}
+              title={canUndo ? '撤销 (Ctrl+Z)' : '暂无可撤销历史'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.5"/>
               </svg>
+              <span style={styles.label}>撤销</span>
             </button>
-            <button style={styles.btn} onClick={onRedo} title="重做 (Ctrl+Shift+Z)">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: canRedo ? 1 : 0.35,
+                cursor: canRedo ? 'pointer' : 'not-allowed',
+              }}
+              onClick={onRedo}
+              disabled={!canRedo}
+              title={canRedo ? '重做 (Ctrl+Y / Ctrl+Shift+Z)' : '暂无可重做历史'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-.49-4.5"/>
               </svg>
+              <span style={styles.label}>重做</span>
             </button>
           </>
         );
@@ -425,13 +521,31 @@ export function MenuBar({
       case 'insert':
         return wrap(
           <>
-            <button style={styles.btn} onClick={onInsertNode} title="插入节点">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: readOnly ? 0.35 : 1,
+                cursor: readOnly ? 'not-allowed' : 'pointer',
+              }}
+              onClick={readOnly ? undefined : onInsertNode}
+              disabled={readOnly}
+              title={readOnly ? '只读模式无法插入' : '在视口中央快速插入标准处理节点'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="3" width="18" height="18" rx="3"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>
               </svg>
               <span style={styles.label}>节点</span>
             </button>
-            <button style={styles.btn} onClick={onInsertEdge} title="插入连线">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: readOnly ? 0.35 : 1,
+                cursor: readOnly ? 'not-allowed' : 'pointer',
+              }}
+              onClick={readOnly ? undefined : onInsertEdge}
+              disabled={readOnly}
+              title={readOnly ? '只读模式无法插入' : '连接选中节点或切换为连线模式'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="5" cy="12" r="3"/><circle cx="19" cy="12" r="3"/><path d="M8 12h8"/>
               </svg>
@@ -446,41 +560,45 @@ export function MenuBar({
             {([
               ['left', '左', '左对齐'],
               ['right', '右', '右对齐'],
-              ['hcenter', '居中', '水平居中'],
+              ['hcenter', '水平居中', '水平居中'],
               ['top', '顶', '顶对齐'],
               ['bottom', '底', '底对齐'],
-              ['vcenter', '居中', '垂直居中'],
+              ['vcenter', '垂直居中', '垂直居中'],
             ] as [AlignDirection, string, string][]).map(([dir, label, tip]) => (
               <button
                 key={dir}
-                style={styles.btn}
+                style={{
+                  ...styles.btn,
+                  opacity: selectionCount >= 2 ? 1 : 0.35,
+                  cursor: selectionCount >= 2 ? 'pointer' : 'not-allowed',
+                }}
                 onClick={() => onAlign(dir)}
                 disabled={selectionCount < 2}
-                title={`${tip}（需选中 ≥2 节点，当前 ${selectionCount}）`}
+                title={`${tip}（需选中 ≥2 节点，当前已选 ${selectionCount}）`}
               >
                 {dir === 'left' ? (
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="4" width="6" height="16" rx="1"/><rect x="13" y="8" width="6" height="8" rx="1"/><line x1="3" y1="20" x2="21" y2="20"/>
+                    <line x1="3" y1="3" x2="3" y2="21" strokeWidth="2.2"/><rect x="5" y="5" width="12" height="5" rx="1"/><rect x="5" y="14" width="8" height="5" rx="1"/>
                   </svg>
                 ) : dir === 'right' ? (
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="5" y="4" width="6" height="16" rx="1"/><rect x="15" y="8" width="6" height="8" rx="1"/><line x1="3" y1="20" x2="21" y2="20"/>
+                    <line x1="21" y1="3" x2="21" y2="21" strokeWidth="2.2"/><rect x="7" y="5" width="12" height="5" rx="1"/><rect x="11" y="14" width="8" height="5" rx="1"/>
                   </svg>
                 ) : dir === 'hcenter' ? (
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="6" width="6" height="12" rx="1"/><rect x="15" y="8" width="6" height="8" rx="1"/><line x1="12" y1="4" x2="12" y2="20" strokeDasharray="2 2"/>
+                    <line x1="12" y1="2" x2="12" y2="22" strokeDasharray="2 2"/><rect x="4" y="5" width="16" height="5" rx="1"/><rect x="6" y="14" width="12" height="5" rx="1"/>
                   </svg>
                 ) : dir === 'top' ? (
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="4" y="3" width="16" height="6" rx="1"/><rect x="8" y="13" width="8" height="6" rx="1"/><line x1="4" y1="3" x2="20" y2="3"/>
+                    <line x1="3" y1="3" x2="21" y2="3" strokeWidth="2.2"/><rect x="5" y="5" width="5" height="12" rx="1"/><rect x="14" y="5" width="5" height="8" rx="1"/>
                   </svg>
                 ) : dir === 'bottom' ? (
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="4" y="5" width="16" height="6" rx="1"/><rect x="8" y="15" width="8" height="6" rx="1"/><line x1="4" y1="21" x2="20" y2="21"/>
+                    <line x1="3" y1="21" x2="21" y2="21" strokeWidth="2.2"/><rect x="5" y="7" width="5" height="12" rx="1"/><rect x="14" y="11" width="5" height="8" rx="1"/>
                   </svg>
                 ) : (
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="6" y="3" width="12" height="6" rx="1"/><rect x="8" y="15" width="8" height="6" rx="1"/><line x1="4" y1="12" x2="20" y2="12" strokeDasharray="2 2"/>
+                    <line x1="2" y1="12" x2="22" y2="12" strokeDasharray="2 2"/><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="6" width="5" height="12" rx="1"/>
                   </svg>
                 )}
                 <span style={styles.label}>{label}</span>
@@ -492,32 +610,86 @@ export function MenuBar({
       case 'format':
         return wrap(
           <>
-            <button style={styles.btn} onClick={onDistribute?.bind(null, 'horizontal')} disabled={selectionCount < 3} title="分布间距（需 ≥3 选中）">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: selectionCount >= 3 ? 1 : 0.35,
+                cursor: selectionCount >= 3 ? 'pointer' : 'not-allowed',
+              }}
+              onClick={() => onDistribute('horizontal')}
+              disabled={selectionCount < 3}
+              title={selectionCount >= 3 ? `水平等距分布（已选 ${selectionCount} 节点）` : '水平等距分布（需选中 ≥3 节点）'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="8" width="4" height="8" rx="1"/><rect x="10" y="6" height="12" rx="1"/><rect x="18" y="8" width="4" height="8" rx="1"/>
                 <line x1="6" y1="12" x2="10" y2="12" strokeDasharray="2 1"/><line x1="14" y1="12" x2="18" y2="12" strokeDasharray="2 1"/>
               </svg>
               <span style={styles.label}>分布</span>
             </button>
-            <button style={styles.btn} onClick={onFormatBrush} disabled={selectionCount < 2} title="格式刷（需 ≥2 选中）">
+            <button
+              style={{
+                ...styles.btn,
+                ...(isFormatBrushing ? styles.modeActive : {}),
+                opacity: (selectionCount >= 1 || isFormatBrushing) ? 1 : 0.35,
+                cursor: (selectionCount >= 1 || isFormatBrushing) ? 'pointer' : 'not-allowed',
+              }}
+              onClick={onFormatBrush}
+              disabled={selectionCount === 0 && !isFormatBrushing}
+              title={
+                isFormatBrushing
+                  ? '格式刷激活中：点击目标节点涂刷（再次点击取消）'
+                  : selectionCount >= 2
+                  ? '批量格式刷：将首个节点样式复制给其余选中节点'
+                  : selectionCount === 1
+                  ? '吸取选中节点样式，进入涂刷模式'
+                  : '格式刷（需先选中 1 个或多个节点）'
+              }
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M19 2H5a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/><path d="M3 8v8a2 2 0 0 0 2 2h4"/><path d="M9 14l3 3 3-3"/>
               </svg>
-              <span style={styles.label}>格式刷</span>
+              <span style={styles.label}>{isFormatBrushing ? '涂刷中' : '格式刷'}</span>
             </button>
-            <button style={styles.btn} onClick={onClearFormat} title="清除格式">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: selectionCount >= 1 ? 1 : 0.35,
+                cursor: selectionCount >= 1 ? 'pointer' : 'not-allowed',
+              }}
+              onClick={onClearFormat}
+              disabled={selectionCount === 0}
+              title={selectionCount >= 1 ? '清除选中节点自定义样式，恢复标准语义色' : '清除格式（需先选中节点）'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/><line x1="2" y1="2" x2="22" y2="22" stroke="var(--lsd-sem-security)" strokeWidth="2"/>
               </svg>
               <span style={styles.label}>清除</span>
             </button>
-            <button style={styles.btn} onClick={onCombine} title="组合">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: selectionCount >= 2 ? 1 : 0.35,
+                cursor: selectionCount >= 2 ? 'pointer' : 'not-allowed',
+              }}
+              onClick={onCombine}
+              disabled={selectionCount < 2}
+              title={selectionCount >= 2 ? `将选中的 ${selectionCount} 个节点组合为一个逻辑分组` : '组合（需选中 ≥2 节点）'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="2" width="8" height="8" rx="1"/><rect x="14" y="14" width="8" height="8" rx="1"/><path d="M10 6h4"/><path d="M6 10v4"/>
               </svg>
               <span style={styles.label}>组合</span>
             </button>
-            <button style={styles.btn} onClick={onUngroup} title="取消组合">
+            <button
+              style={{
+                ...styles.btn,
+                opacity: (hasGroupSelected || selectionCount >= 1) ? 1 : 0.35,
+                cursor: (hasGroupSelected || selectionCount >= 1) ? 'pointer' : 'not-allowed',
+              }}
+              onClick={onUngroup}
+              disabled={!hasGroupSelected && selectionCount === 0}
+              title={hasGroupSelected ? '取消所选节点的分组关系' : '取消组合（需选中已分组节点）'}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="2" width="8" height="8" rx="1"/><rect x="14" y="14" width="8" height="8" rx="1"/><path d="M10 6h4"/><path d="M6 10v4"/>
                 <line x1="1" y1="1" x2="23" y2="23" stroke="var(--lsd-sem-security)" strokeWidth="1.5"/>
@@ -530,25 +702,32 @@ export function MenuBar({
       case 'view':
         return wrap(
           <>
-            <button style={styles.btn} onClick={onZoomIn} title="放大 (Ctrl++)">
+            <button style={styles.btn} onClick={onZoomIn} title="放大画布 (Ctrl++)">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
               </svg>
               <span style={styles.label}>放大</span>
             </button>
-            <button style={styles.btn} onClick={onZoomOut} title="缩小 (Ctrl+-)">
+            <button style={styles.btn} onClick={onZoomOut} title="缩小画布 (Ctrl+-)">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>
               </svg>
               <span style={styles.label}>缩小</span>
             </button>
+            {onResetZoom && (
+              <button style={styles.btn} onClick={onResetZoom} title="重置缩放为 100%">
+                <span style={{ ...styles.label, fontWeight: 600, fontSize: 11, minWidth: 32, textAlign: 'center' }}>
+                  {Math.round(zoomPercent)}%
+                </span>
+              </button>
+            )}
             <button style={styles.btn} onClick={onFit} title="适应画布">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
               </svg>
               <span style={styles.label}>适应</span>
             </button>
-            <button style={{ ...styles.btn, ...(gridVisible ? styles.btnActive : {}) }} onClick={onToggleGrid} title="网格吸附">
+            <button style={{ ...styles.btn, ...(gridVisible ? styles.btnActive : {}) }} onClick={onToggleGrid} title="显示/隐藏画布背景网格">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="3" width="4" height="4"/><rect x="17" y="3" width="4" height="4"/>
                 <rect x="3" y="17" width="4" height="4"/><rect x="17" y="17" width="4" height="4"/>
@@ -560,7 +739,7 @@ export function MenuBar({
         );
 
       case 'theme':
-        return wrap(<ThemeSelector onThemeChange={onThemeChange} />);
+        return wrap(<ThemeSelector onThemeChange={onThemeChange} themeMode={themeMode} />);
     }
   };
 

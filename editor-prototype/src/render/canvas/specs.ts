@@ -266,30 +266,116 @@ export function nodeToSpecs(
   };
 
   let shape: ShapeSpec;
-  if (def.geometry === 'ellipse') {
+  const shapes: ShapeSpec[] = [];
+
+  if (node.type === 'database' || node.type === 'cylinder') {
+    // 1. 标准 ISO 5807 数据库 / 圆柱体：立体椭圆封顶 + 垂直筒身与下弧面 + 中间分层微弧线
+    const ry = Math.min(18, Math.max(8, h * 0.18));
+    const rx = w / 2;
+    // 筒身底面封闭路径
+    const bodyD = `M 0 ${ry} L 0 ${h - ry} A ${rx} ${ry} 0 0 0 ${w} ${h - ry} L ${w} ${ry} Z`;
+    shape = { kind: 'path', x, y, d: bodyD, ...shapeStyle };
+    shapes.push(shape);
+    // 顶部立体椭圆盖面
+    shapes.push({
+      kind: 'ellipse',
+      cx: x + rx,
+      cy: y + ry,
+      rx,
+      ry,
+      ...shapeStyle,
+    });
+    // 中间层分隔微弧线（增强存储介质立体卷感）
+    shapes.push({
+      kind: 'path',
+      x,
+      y: y + h * 0.42,
+      d: `M 0 0 A ${rx} ${ry} 0 0 0 ${w} 0`,
+      fill: 'none',
+      stroke: style.strokeColor,
+      lineWidth: style.strokeWidth,
+      opacity: shapeStyle.opacity,
+    });
+  } else if (node.type === 'cloud') {
+    // 2. 标准云端图元：饱满多拱相交圆弧外廓 + 平直微弧底面
+    const cloudRaw = 'M 18 76 H 82 A 15 15 0 0 0 85 46 A 22 22 0 0 0 42 32 A 20 20 0 0 0 18 52 A 16 16 0 0 0 18 76 Z';
+    const d = scalePathData(cloudRaw, w / 100, h / 100);
+    shape = { kind: 'path', x, y, d, ...shapeStyle };
+    shapes.push(shape);
+  } else if (node.type === 'document') {
+    // 3. 标准 ISO 5807 文档图元：顶部平齐、两侧垂直、底部平滑 S 型正弦波浪卷边
+    const wh = Math.min(16, Math.max(6, h * 0.16));
+    const docD = `M 0 0 H ${w} V ${h - wh} C ${w * 0.75} ${h + wh * 0.6}, ${w * 0.5} ${h - wh * 1.6}, ${w * 0.5} ${h - wh * 0.5} C ${w * 0.25} ${h + wh * 0.6}, 0 ${h - wh * 1.6}, 0 ${h - wh} Z`;
+    shape = { kind: 'path', x, y, d: docD, ...shapeStyle };
+    shapes.push(shape);
+  } else if (node.type === 'actor') {
+    // 4. UML 2.5 参与者标准火柴人（头部圆球 + 垂直躯干 + 水平展开双臂 + 人字分叉双腿）
+    const headR = Math.min(w * 0.22, 14);
+    const headCy = y + headR + 2;
+    shape = { kind: 'ellipse', cx: x + w / 2, cy: headCy, rx: headR, ry: headR, ...shapeStyle };
+    shapes.push(shape);
+    const neckY = headCy + headR;
+    const crotchY = y + h * 0.66;
+    const armY = y + h * 0.38;
+    // 躯干主线
+    shapes.push({
+      kind: 'polyline',
+      points: [[x + w / 2, neckY], [x + w / 2, crotchY]],
+      stroke: style.strokeColor,
+      lineWidth: style.strokeWidth * 1.2,
+      opacity: shapeStyle.opacity,
+    });
+    // 左右手臂
+    shapes.push({
+      kind: 'polyline',
+      points: [[x + w * 0.1, armY], [x + w * 0.9, armY]],
+      stroke: style.strokeColor,
+      lineWidth: style.strokeWidth * 1.2,
+      opacity: shapeStyle.opacity,
+    });
+    // 左腿
+    shapes.push({
+      kind: 'polyline',
+      points: [[x + w / 2, crotchY], [x + w * 0.18, y + h - 2]],
+      stroke: style.strokeColor,
+      lineWidth: style.strokeWidth * 1.2,
+      opacity: shapeStyle.opacity,
+    });
+    // 右腿
+    shapes.push({
+      kind: 'polyline',
+      points: [[x + w / 2, crotchY], [x + w * 0.82, y + h - 2]],
+      stroke: style.strokeColor,
+      lineWidth: style.strokeWidth * 1.2,
+      opacity: shapeStyle.opacity,
+    });
+  } else if (def.geometry === 'ellipse') {
     shape = { kind: 'ellipse', cx: x + w / 2, cy: y + h / 2, rx: w / 2, ry: h / 2, ...shapeStyle };
+    shapes.push(shape);
   } else if (def.geometry === 'polygon') {
     const pts = polygonPoints(def, w, h).map(([px, py]) => [x + px, y + py] as [number, number]);
     shape = { kind: 'polygon', points: pts, ...shapeStyle };
+    shapes.push(shape);
   } else if (def.geometry === 'path' && def.svgPath) {
     // 自定义形状：viewBox 100 缩放后物化为 zrender.Path
     const d = scaledSvgPath(def, w, h) ?? '';
     shape = { kind: 'path', x, y, d, ...shapeStyle };
+    shapes.push(shape);
   } else if (node.type === 'predefinedProcess') {
     // 子流程符号：矩形 + 内部两条竖线
     const lines = 2;
-    const lineSpacing = w / (lines + 1);
     shape = { kind: 'subprocess', x, y, width: w, height: h, innerLines: lines, ...shapeStyle };
+    shapes.push(shape);
   } else {
     const ratio = def.radiusRatio ?? 0;
     const r = Math.round(Math.min(w, h) * ratio);
     shape = { kind: 'rect', x, y, width: w, height: h, r, ...shapeStyle };
+    shapes.push(shape);
   }
 
   // C7：网络安全/架构素材 —— 在卡片底上叠加内嵌白线图标（def.iconSvg, viewBox 0~100）。
   // 图标等比缩放到节点短边的 ~56%，垂直居中略偏上（为底部 label 让位），
   // fill 置 none、stroke 白色（lineWidth 不随缩放，视觉恒细）。
-  const shapes: ShapeSpec[] = [shape];
   if (def.iconSvg && (def.geometry === 'rect' || def.geometry === 'ellipse')) {
     const iconBox = Math.min(w, h) * 0.56;
     const s = iconBox / 100;
@@ -614,7 +700,11 @@ function buildLabel(
   let cy = y + h / 2;
   let baseline: 'top' | 'middle' | 'bottom' = 'middle';
 
-  if (labelPosition === 'top') {
+  if (node.type === 'actor') {
+    cx = x + w / 2;
+    cy = y + h + 4;
+    baseline = 'top';
+  } else if (labelPosition === 'top') {
     cy = y + padding;
     baseline = 'top';
   } else if (labelPosition === 'bottom') {
@@ -693,13 +783,33 @@ export function edgeToSpecs(
   const srcSide = resolveSide(edge.sourceHandle ?? (edge.data?.lsdFromPort as string | undefined));
   const tgtSide = resolveSide(edge.targetHandle ?? (edge.data?.lsdToPort as string | undefined));
 
+  // 计算两节点几何相对方位（Auto Port Docking 兜底）
+  const sCenter = nodeCenter(source);
+  const tCenter = nodeCenter(target);
+  const dx = tCenter.x - sCenter.x;
+  const dy = tCenter.y - sCenter.y;
+
+  let effectiveSrcSide: PortSide = srcSide ?? 'right';
+  let effectiveTgtSide: PortSide = tgtSide ?? 'left';
+
+  // 仅当用户未显式指定端口时，根据相对空间方位自动智能吸附（若用户已调整则严格锁定用户选择）
+  if (!srcSide || !tgtSide) {
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      if (!srcSide) effectiveSrcSide = dx >= 0 ? 'right' : 'left';
+      if (!tgtSide) effectiveTgtSide = dx >= 0 ? 'left' : 'right';
+    } else {
+      if (!srcSide) effectiveSrcSide = dy >= 0 ? 'bottom' : 'top';
+      if (!tgtSide) effectiveTgtSide = dy >= 0 ? 'top' : 'bottom';
+    }
+  }
+
   // 结合同侧多端口自动展开（Automatic Port Spread）：多线接入同侧时错开端口，避免扎堆重叠
-  const s = srcSide
-    ? (spreadCtx ? getPortSpread(source, srcSide, spreadCtx.srcIndex, spreadCtx.srcTotal) : getPort(source, srcSide))
-    : nodeCenter(source);
-  const t = tgtSide
-    ? (spreadCtx ? getPortSpread(target, tgtSide, spreadCtx.tgtIndex, spreadCtx.tgtTotal) : getPort(target, tgtSide))
-    : nodeCenter(target);
+  const s = spreadCtx
+    ? getPortSpread(source, effectiveSrcSide, spreadCtx.srcIndex, spreadCtx.srcTotal)
+    : getPort(source, effectiveSrcSide);
+  const t = spreadCtx
+    ? getPortSpread(target, effectiveTgtSide, spreadCtx.tgtIndex, spreadCtx.tgtTotal)
+    : getPort(target, effectiveTgtSide);
 
   // 路由（bezier 采样为多段折线逼近）
   let points: [number, number][];

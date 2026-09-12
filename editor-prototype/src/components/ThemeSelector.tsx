@@ -9,11 +9,46 @@ import { THEME_MODES, getThemeMode, toggleTheme, type ThemeMode } from '../utils
 
 interface Props {
   onThemeChange?: (mode: ThemeMode) => void;
+  themeMode?: ThemeMode;
 }
 
-export function ThemeSelector({ onThemeChange }: Props) {
-  const [active, setActive] = React.useState<ThemeMode>(getThemeMode);
+const THEME_CONFIG: Record<ThemeMode, { label: string; dotBg: string; dotBorder: string; title: string }> = {
+  dark: {
+    label: '玄墨',
+    dotBg: '#121316',
+    dotBorder: '#3C3F47',
+    title: '古法正玄墨模式（温润纯正）',
+  },
+  silk: {
+    label: '绢纸',
+    dotBg: '#F4EFE6',
+    dotBorder: '#CFC6A9',
+    title: '古卷绢纸护眼模式（微黄暖帛）',
+  },
+  bamboo: {
+    label: '竹青',
+    dotBg: '#EDF3EE',
+    dotBorder: '#B5C7BA',
+    title: '淡竹青豆沙护眼模式（清润舒缓）',
+  },
+  light: {
+    label: '米白',
+    dotBg: '#F7F5F0',
+    dotBorder: '#C8C2B7',
+    title: '现代米灰暖白模式',
+  },
+};
+
+export function ThemeSelector({ onThemeChange, themeMode }: Props) {
+  const [active, setActive] = React.useState<ThemeMode>(themeMode ?? getThemeMode);
   const lastKnownModeRef = useRef<ThemeMode>(active);
+
+  useEffect(() => {
+    if (themeMode && themeMode !== active) {
+      setActive(themeMode);
+      lastKnownModeRef.current = themeMode;
+    }
+  }, [themeMode, active]);
 
   // 监听 DOM data-theme 变化，确保 UI 与实际主题同步
   useEffect(() => {
@@ -40,11 +75,12 @@ export function ThemeSelector({ onThemeChange }: Props) {
     <div style={styles.row}>
       {THEME_MODES.map((mode) => {
         const isActive = mode === active;
+        const cfg = THEME_CONFIG[mode] || { label: mode, dotBg: '#fff', dotBorder: '#ccc', title: mode };
         return (
           <button
             key={mode}
             onClick={() => handleSelect(mode)}
-            title={mode === 'dark' ? '深色模式' : '浅色模式'}
+            title={cfg.title}
             style={{
               ...styles.btn,
               ...(isActive ? styles.btnActive : {}),
@@ -52,15 +88,15 @@ export function ThemeSelector({ onThemeChange }: Props) {
           >
             <div
               style={{
-                width: 12,
-                height: 12,
+                width: 11,
+                height: 11,
                 borderRadius: '50%',
-                background: mode === 'dark' ? '#0B1220' : '#F2F4F7',
-                border: mode === 'dark' ? '1px solid #8493A6' : '1px solid #5C6B7E',
+                background: cfg.dotBg,
+                border: `1px solid ${cfg.dotBorder}`,
                 flexShrink: 0,
               }}
             />
-            <span style={styles.label}>{mode === 'dark' ? '深色' : '浅色'}</span>
+            <span style={styles.label}>{cfg.label}</span>
           </button>
         );
       })}

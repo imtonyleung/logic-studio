@@ -290,7 +290,7 @@ export class UpdateEdgeCommand implements Command {
 
 /* ── 页面命令 ─────────────────────────────────────────── */
 
-export type PagePatch = Partial<Pick<Page, 'name' | 'background' | 'grid' | 'viewport' | 'layers'>>;
+export type PagePatch = Partial<Pick<Page, 'name' | 'background' | 'grid' | 'viewport' | 'layers' | 'groups'>>;
 
 export class UpdatePageCommand implements Command {
   readonly id = 'update-page';

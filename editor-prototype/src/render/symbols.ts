@@ -96,14 +96,10 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
     defaultWidth: 140,
     defaultHeight: 60,
   }),
-  def('document', 'polygon', {
-    points: [[0, 0], [1, 0], [1, 0.85], [0.5, 1], [0, 0.85]],
-    defaultWidth: 140,
-    defaultHeight: 64,
-  }),
-  def('cylinder', 'rect', { radiusRatio: 0.5, defaultWidth: 120, defaultHeight: 80 }),
-  def('database', 'ellipse', { defaultWidth: 120, defaultHeight: 80 }),
-  def('cloud', 'ellipse', { defaultWidth: 140, defaultHeight: 80 }),
+  def('document', 'path', { defaultWidth: 140, defaultHeight: 64 }),
+  def('cylinder', 'path', { defaultWidth: 120, defaultHeight: 80 }),
+  def('database', 'path', { defaultWidth: 120, defaultHeight: 80 }),
+  def('cloud', 'path', { defaultWidth: 140, defaultHeight: 80 }),
   def('hexagon', 'polygon', {
     points: [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]],
     defaultWidth: 140,
@@ -388,8 +384,8 @@ export const SYMBOL_DEFS: readonly SymbolDef[] = [
   }),
 
   // ── sequence / UML 2.5 ────────────────────────────────────────────────
-  // actor 外部参与者
-  def('actor', 'ellipse', { defaultWidth: 60, defaultHeight: 90 }),
+  // actor 外部参与者（UML 2.5 标准火柴人，下方标签）
+  def('actor', 'path', { defaultWidth: 60, defaultHeight: 90, labelPosition: 'bottom' }),
   // lifeline 对象生命线（带头部矩形与垂直时间轴）
   def('lifeline', 'rect', { radiusRatio: 0.1, defaultWidth: 80, defaultHeight: 320 }),
   // activation 激活条（执行规格，生命线上的细长矩形）

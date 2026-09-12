@@ -40,6 +40,7 @@ import { CustomShapeImport } from './components/CustomShapeImport';
 import type { Node, Edge } from './model/types';
 import { auditRender } from './model/render-audit';
 import type { AuditIssue } from './model/render-audit';
+import { validateSemantics } from './model/semantic-validator';
 import { lintGeometry } from './render/geometry-lint';
 import { ValidationReportPanel } from './components/ValidationReportPanel';
 import { LayerPanel } from './components/LayerPanel';
@@ -308,6 +309,30 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     labelName: string;
   } | null>(null);
 
+  /** 格式刷待刷模式：记录吸取的节点样式 */
+  const [formatBrushStyle, setFormatBrushStyle] = useState<Record<string, any> | null>(null);
+
+  /** 编辑器本地提示消息（格式刷/系统校验/快捷操作反馈） */
+  const [localMsg, setLocalMsg] = useState<string | null>(null);
+  const showToast = useCallback((msg: string, timeout = 2500) => {
+    setLocalMsg(msg);
+    setTimeout(() => setLocalMsg(null), timeout);
+  }, []);
+
+  /** toolMode 切换为 line 时，自动激活 pendingConnector */
+  useEffect(() => {
+    if (toolMode === 'line') {
+      setPendingConnector({
+        lineType: 'orthogonal',
+        arrowhead: 'classic',
+        labelName: '连线',
+      });
+      showToast('已进入连线模式：依次点击起点与终点节点完成连线（Esc退出）');
+    } else if (toolMode === 'select' && pendingConnector?.labelName === '连线') {
+      setPendingConnector(null);
+    }
+  }, [toolMode, showToast]);
+
   // 初始化命令历史：注册全部页面，订阅变更统一驱动 viewModel 与 onChange
   useEffect(() => {
     // 1. 如果传入的 graph 是自身上一次发出的对象，属于正常数据回流，绝对不 reset 画布
@@ -379,11 +404,32 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
   const handleSelect = useCallback((id: string | null) => {
     if (readOnly) return;
 
+    // ── 格式刷待刷模式：点击目标节点涂刷样式 ──
+    if (formatBrushStyle) {
+      if (id && !id.startsWith('e_') && !id.startsWith('imported_edge_')) {
+        const history = historyRef.current;
+        if (history) {
+          history.execute(new UpdateNodeStyleCommand(id, { ...formatBrushStyle }), '应用格式刷');
+          setFormatBrushStyle(null);
+          setSelectedIds([id]);
+          showToast('已应用格式');
+          return;
+        }
+      } else if (!id) {
+        // 点击空白处退出格式刷模式
+        setFormatBrushStyle(null);
+        showToast('已退出格式刷', 1500);
+        setSelectedIds([]);
+        return;
+      }
+    }
+
     // ── 连线工具模式处理（类似 PPT，在两个真实节点间建立连线） ──
     if (pendingConnector) {
       if (!id) {
         // 点击空白处：退出连线模式
         setPendingConnector(null);
+        setToolMode('select');
         setSelectedIds([]);
         return;
       }
@@ -421,13 +467,14 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
           );
           setSelectedIds([edgeId]);
           setPendingConnector(null);
+          setToolMode('select');
           return;
         }
       }
     }
 
     setSelectedIds(id ? [id] : []);
-  }, [readOnly, pendingConnector]);
+  }, [readOnly, pendingConnector, formatBrushStyle, showToast]);
 
   /** 从左侧栏选择形状类型（仅激活，不立即添加） */
   const handleSelectType = useCallback((type: string) => {
@@ -1340,17 +1387,80 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     );
   }, [selectedIds]);
 
-  /** 工具栏格式刷：选中 ≥2 节点时，第一个为源、其余为目标，直接执行 */
+  /** 工具栏：快速插入标准处理节点 */
+  const handleInsertNode = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const viewW = canvasSize.width || 1200;
+    const viewH = canvasSize.height || 800;
+    const curZoom = zoom || 1;
+    const centerX = Math.round((-originX + viewW / 2) / curZoom - 70);
+    const centerY = Math.round((-originY + viewH / 2) / curZoom - 30);
+    history.execute(
+      new AddNodeCommand(
+        {
+          id,
+          type: 'process',
+          x: Math.max(20, centerX),
+          y: Math.max(20, centerY),
+          width: 140,
+          height: 60,
+          label: '处理过程',
+          style: {},
+        },
+        '插入处理节点',
+      ),
+    );
+    setSelectedIds([id]);
+    showToast('已插入节点');
+  }, [canvasSize, originX, originY, zoom, showToast]);
+
+  /** 工具栏：插入连线（选中2个节点直接连接，否则切为连线模式） */
+  const handleInsertEdge = useCallback(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    if (selectedIds.length === 2) {
+      connectToEdge(history, {
+        source: selectedIds[0]!,
+        target: selectedIds[1]!,
+        sourceHandle: null,
+        targetHandle: null,
+      });
+      showToast('已连接选中的两个节点');
+    } else {
+      setToolMode('line');
+    }
+  }, [selectedIds, showToast]);
+
+  /** 工具栏格式刷：选中 ≥2 批量复制；选中 1 个进入吸取涂刷模式；再次点击取消 */
   const handleToolbarFormatBrush = useCallback(() => {
     const history = historyRef.current;
-    if (!history || selectedIds.length < 2) return;
-    const sourceId = selectedIds[0]!;
-    const targetIds = selectedIds.slice(1);
-    history.execute(
-      new FormatBrushCommand({ sourceNodeId: sourceId, targetNodeIds: targetIds }, new Set(targetIds)),
-      '格式刷',
-    );
-  }, [selectedIds]);
+    if (!history) return;
+
+    if (formatBrushStyle) {
+      setFormatBrushStyle(null);
+      showToast('已退出格式刷', 1500);
+      return;
+    }
+
+    if (selectedIds.length >= 2) {
+      const sourceId = selectedIds[0]!;
+      const targetIds = selectedIds.slice(1);
+      history.execute(
+        new FormatBrushCommand({ sourceNodeId: sourceId, targetNodeIds: targetIds }, new Set(targetIds)),
+        '批量格式刷',
+      );
+      showToast(`已将样式复制至 ${targetIds.length} 个节点`);
+    } else if (selectedIds.length === 1) {
+      const page = history.currentPage;
+      const node = page?.nodes.find((n) => n.id === selectedIds[0]);
+      if (node) {
+        setFormatBrushStyle({ ...(node.style ?? {}) });
+        showToast('已吸取样式：点击目标节点涂刷（Esc取消）');
+      }
+    }
+  }, [selectedIds, formatBrushStyle, showToast]);
 
   /** 缩放 / 适应 / 网格 */
   const handleZoomIn = useCallback(() => {
@@ -1379,35 +1489,105 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     setOriginY(newOriginY);
   }, [contentBounds, canvasSize]);
 
-  /** 清除格式、组合、拆分（占位，待实现） */
+  /** 清除格式：批量命令单次事务，支持一次撤销；恢复标准语义样式 */
   const handleClearFormat = useCallback(() => {
-    // 清除选中节点样式
-    if (!historyRef.current || selectedIds.length === 0) return;
-    selectedIds.forEach(id => {
-      historyRef.current!.execute(new UpdateNodeStyleCommand(id, {
-        fillColor: '#ffffff', strokeColor: '#000000', strokeWidth: 2,
-        fontSize: 14, fontWeight: 'normal',
-      }), '清除格式');
+    const history = historyRef.current;
+    if (!history || selectedIds.length === 0) return;
+    const cmds = selectedIds.map(id => {
+      return new UpdateNodeStyleCommand(id, {
+        fillColor: undefined,
+        strokeColor: undefined,
+        strokeWidth: undefined,
+        fontSize: undefined,
+        fontWeight: undefined,
+      });
     });
-  }, [selectedIds]);
-  const handleCombine = useCallback(() => {
-    // 组合：占位，待实现
-    console.log('组合（待实现）');
-  }, []);
-  const handleUngroup = useCallback(() => {
-    // 取消组合：占位，待实现
-    console.log('拆分（待实现）');
-  }, []);
+    history.execute(cmds, `清除 ${selectedIds.length} 个节点格式`);
+    showToast('已恢复默认标准样式');
+  }, [selectedIds, showToast]);
 
-  /** 系统校验 / AI校验（占位，待实现） */
+  /** 组合：将选中的节点打包为一个逻辑 Group */
+  const handleCombine = useCallback(() => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length < 2) return;
+    const page = history.currentPage;
+    if (!page) return;
+
+    const currentGroups = page.groups ?? [];
+    const newGroupId = `g_${Date.now().toString(36)}`;
+    const groupName = `分组 ${currentGroups.length + 1}`;
+    const newGroup = { id: newGroupId, name: groupName, nodes: [...selectedIds] };
+
+    const updatedGroups = currentGroups
+      .map(g => ({ ...g, nodes: g.nodes.filter(nid => !selectedIds.includes(nid)) }))
+      .filter(g => g.nodes.length > 0);
+    updatedGroups.push(newGroup);
+
+    history.execute(new UpdatePageCommand({ groups: updatedGroups }, `组合节点（${groupName}）`));
+    showToast(`已组合 ${selectedIds.length} 个节点（${groupName}）`);
+  }, [selectedIds, showToast]);
+
+  /** 拆分：解除选中节点所在的分组关系 */
+  const handleUngroup = useCallback(() => {
+    const history = historyRef.current;
+    if (!history || selectedIds.length === 0) return;
+    const page = history.currentPage;
+    if (!page?.groups || page.groups.length === 0) return;
+
+    const removedGroupNames: string[] = [];
+    const updatedGroups = page.groups.filter(g => {
+      const hit = g.nodes.some(nid => selectedIds.includes(nid));
+      if (hit) removedGroupNames.push(g.name);
+      return !hit;
+    });
+
+    if (removedGroupNames.length > 0) {
+      history.execute(new UpdatePageCommand({ groups: updatedGroups }, `取消组合（${removedGroupNames.join('、')}）`));
+      showToast(`已取消组合：${removedGroupNames.join('、')}`);
+    }
+  }, [selectedIds, showToast]);
+
+  /** 系统校验：业务语义校验（M2）+ 渲染质量自检全面结合 */
   const handleSystemCheck = useCallback(() => {
     const history = historyRef.current;
     if (!history) return;
     const page = history.currentPage;
-    auditRender(page, canvasSize);
-    console.log('系统校验（待完善）');
-  }, [canvasSize]);
+    if (!page) return;
+
+    // 1. 语义校验
+    const diagramType = (graphRef.current?.type as any) || 'flowchart';
+    const semanticReport = validateSemantics(page, diagramType);
+
+    // 2. 几何与渲染校验
+    const estimate = auditRender(page, canvasSize);
+    const { nodes: viewNodes, edges: viewEdges } = pageToView(page);
+    const geometry = lintGeometry(viewNodes, viewEdges);
+
+    const semanticIssues: AuditIssue[] = semanticReport.issues.map((i) => ({
+      code: i.ruleCode as any,
+      severity: i.severity,
+      message: `[${diagramType} 语义] ${i.message}`,
+      path: i.path,
+      affectedIds: i.affectedIds,
+    }));
+
+    const renderIssues: AuditIssue[] = [
+      ...estimate.issues.filter((i) => i.code !== 'node-collision' && i.code !== 'edge-node-intersect'),
+      ...geometry.issues,
+    ];
+
+    const merged: AuditIssue[] = [...semanticIssues, ...renderIssues];
+    if (merged.length === 0) {
+      showToast('✅ 系统校验通过：未发现任何语义缺陷或排版异常', 3000);
+      setAuditIssues(null);
+    } else {
+      setAuditIssues(merged);
+    }
+  }, [canvasSize, showToast]);
+
+  /** AI 校验：直接进入 audit 审核/优化 Tab */
   const handleAiCheck = useCallback(() => {
+    setAiModalTab('audit');
     setShowAi(true);
   }, []);
 
@@ -1449,12 +1629,61 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         return;
       }
 
-      // Escape — 取消选中
+      // Escape — 取消选中并退出格式刷/连线模式
       if (e.key === 'Escape') {
         e.preventDefault();
         setSelectedIds([]);
         setContextMenu(null);
         setAuditIssues(null);
+        setFormatBrushStyle(null);
+        if (toolMode === 'line') setToolMode('select');
+        return;
+      }
+
+      // 模式切换快捷键（非修饰键模式）：V (选择) / M (移动) / L (连线)
+      if (!mod && !inTextInput) {
+        if (key === 'v') {
+          e.preventDefault();
+          setToolMode('select');
+          return;
+        }
+        if (key === 'm') {
+          e.preventDefault();
+          setToolMode('move');
+          return;
+        }
+        if (key === 'l') {
+          e.preventDefault();
+          setToolMode('line');
+          return;
+        }
+      }
+
+      // Ctrl++ / Ctrl+- / Ctrl+0 — 缩放画布
+      if (mod && (e.key === '=' || e.key === '+' || key === '+')) {
+        e.preventDefault();
+        handleZoomIn();
+        return;
+      }
+      if (mod && (e.key === '-' || key === '-')) {
+        e.preventDefault();
+        handleZoomOut();
+        return;
+      }
+      if (mod && (e.key === '0' || key === '0')) {
+        e.preventDefault();
+        setZoom(1);
+        return;
+      }
+
+      // Ctrl+G 组合 / Ctrl+Shift+G 拆分
+      if (mod && key === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleUngroup();
+        } else {
+          handleCombine();
+        }
         return;
       }
 
@@ -1479,7 +1708,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [readOnly, selectedIds, handleDeleteSelected, onSave, viewModel]);
+  }, [readOnly, selectedIds, handleDeleteSelected, onSave, viewModel, handleZoomIn, handleZoomOut, handleUngroup, handleCombine, toolMode]);
 
   // ── 多页导航（2.4.1 跨页子流程） ──────────────────────────
   /** 进入指定页面（子流程节点双击/⤴ 徽标/跨页边导航） */
@@ -1681,6 +1910,13 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
     );
   }
 
+  const hasGroupSelected = React.useMemo(() => {
+    if (!historyRef.current || selectedIds.length === 0) return false;
+    const page = historyRef.current.currentPage;
+    if (!page?.groups || page.groups.length === 0) return false;
+    return page.groups.some(g => g.nodes.some(nid => selectedIds.includes(nid)));
+  }, [selectedIds, viewModel]);
+
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--lsd-bg)' }}>
       <MenuBar
@@ -1688,26 +1924,34 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         onCreateFromTemplate={onCreateFromTemplate}
         onSave={onSave ?? (() => {})}
         onSaving={saving ?? false}
-        saveMsg={saveMsg}
+        saveMsg={localMsg ?? saveMsg}
         onImport={() => setShowImport(true)}
         onExport={() => setExportPanelOpen(true)}
         onNew={onNew ?? (() => {})}
         onHistory={onHistory}
         onHistoryDisabled={readOnly}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onUndo={handleUndo}
         onRedo={handleRedo}
         activeTool={toolMode}
         onToolChange={setToolMode}
+        onInsertNode={handleInsertNode}
+        onInsertEdge={handleInsertEdge}
         selectionCount={selectedIds.length}
         onAlign={handleAlign}
         onDistribute={handleDistribute}
+        isFormatBrushing={formatBrushStyle !== null}
         onFormatBrush={handleToolbarFormatBrush}
         onClearFormat={handleClearFormat}
+        hasGroupSelected={hasGroupSelected}
         onCombine={handleCombine}
         onUngroup={handleUngroup}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
         onFit={handleFit}
+        zoomPercent={Math.round(zoom * 100)}
+        onResetZoom={() => setZoom(1)}
         gridVisible={gridVisible}
         onToggleGrid={() => setGridVisible(v => !v)}
         onSystemCheck={handleSystemCheck}
@@ -1716,6 +1960,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         themeMode={themeMode}
         onThemeChange={setThemeMode}
         docTitle={docTitle}
+        readOnly={readOnly}
       />
       {/* 主体区域：below 模式为 column（画布行在上、代码面板在下）；split 模式为 row（画布行在左、代码面板在右） */}
       <div ref={contentRef} style={{
@@ -1724,6 +1969,7 @@ export default function FlowchartEditor({ graph, onChange, readOnly = false, doc
         overflow: 'hidden',
         display: 'flex',
         flexDirection: codePanelLayout === 'split' ? 'row' : 'column',
+        cursor: toolMode === 'move' ? 'grab' : toolMode === 'line' ? 'crosshair' : formatBrushStyle ? 'copy' : undefined,
       }}>
         {/* 画布 + 左侧栏 + 右侧栏行（always rendered） */}
         <div style={{ flex: 1, position: 'relative', minHeight: 0, display: 'flex', flexDirection: 'row' }}>

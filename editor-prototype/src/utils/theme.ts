@@ -7,26 +7,26 @@
  * 不影响用户绘制内容的颜色。
  */
 
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'dark' | 'silk' | 'bamboo' | 'light';
 
 const STORAGE_KEY = 'lsd-theme-mode';
 /** 旧版存储 key（对象格式），用于平滑迁移 */
 const LEGACY_STORAGE_KEY = 'lsd-theme';
 
 /** 预设主题模式 */
-export const THEME_MODES: ThemeMode[] = ['dark', 'light'];
+export const THEME_MODES: ThemeMode[] = ['dark', 'silk', 'bamboo', 'light'];
 
 /** 获取当前主题模式（从 localStorage，兼容旧对象格式） */
 export function getThemeMode(): ThemeMode {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'dark' || stored === 'light') return stored;
+    if (stored === 'dark' || stored === 'silk' || stored === 'bamboo' || stored === 'light') return stored;
 
     // 兼容旧版对象格式 { name: 'light'|'dark', ... }
     const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacy) {
       const parsed = JSON.parse(legacy);
-      if (parsed && (parsed.name === 'dark' || parsed.name === 'light')) {
+      if (parsed && (parsed.name === 'dark' || parsed.name === 'light' || parsed.name === 'silk' || parsed.name === 'bamboo')) {
         return parsed.name;
       }
     }

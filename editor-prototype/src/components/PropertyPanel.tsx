@@ -40,6 +40,14 @@ const ARROW_LABELS: Record<string, string> = {
   circle: '圆形',
 };
 
+const PORT_OPTIONS: Array<{ key: string; label: string }> = [
+  { key: 'auto', label: '自动吸附' },
+  { key: 'top', label: '顶部' },
+  { key: 'bottom', label: '底部' },
+  { key: 'left', label: '左侧' },
+  { key: 'right', label: '右侧' },
+];
+
 export function PropertyPanel({
   selectedNodes,
   selectedEdges,
@@ -111,6 +119,11 @@ export function PropertyPanel({
   if (edgeDashRaw.includes('8') || edgeDashRaw.includes('6,2')) edgeStrokeStyle = 'dashdot';
   else if (edgeDashRaw.includes('2,3') || edgeDashRaw.includes('2,2')) edgeStrokeStyle = 'dotted';
   else if (edgeDashRaw) edgeStrokeStyle = 'dashed';
+
+  const rawFrom = (edgeData.lsdFromPort as string) || (selectedEdge?.sourceHandle as string) || '';
+  const rawTo = (edgeData.lsdToPort as string) || (selectedEdge?.targetHandle as string) || '';
+  const edgeFromPort = rawFrom.replace(/^(source|target)-/, '') || 'auto';
+  const edgeToPort = rawTo.replace(/^(source|target)-/, '') || 'auto';
 
   // 处理拖拽调整宽度
   const handleResize = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -425,6 +438,47 @@ export function PropertyPanel({
               <option key={key} value={key}>{label}</option>
             ))}
           </select>
+
+          {/* 连接端点（自动吸附兜底 + 用户手动锁定） */}
+          <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 4, marginTop: 8, fontWeight: 600 }}>连接端点</div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ flex: 1 }}>
+              <span style={{ fontSize: 10, color: 'var(--lsd-text-muted)', display: 'block', marginBottom: 2 }}>起点端口</span>
+              <select
+                value={edgeFromPort}
+                onChange={e => {
+                  const val = e.target.value;
+                  handleUpdateEdge({
+                    fromPort: val === 'auto' ? undefined : val,
+                    sourceHandle: val === 'auto' ? undefined : val,
+                  });
+                }}
+                style={{ width: '100%', padding: '4px 4px', fontSize: 11, border: '1px solid var(--lsd-border-strong)', borderRadius: 4, background: 'var(--lsd-bg)', color: 'var(--lsd-text)' }}
+              >
+                {PORT_OPTIONS.map(opt => (
+                  <option key={opt.key} value={opt.key}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ flex: 1 }}>
+              <span style={{ fontSize: 10, color: 'var(--lsd-text-muted)', display: 'block', marginBottom: 2 }}>终点端口</span>
+              <select
+                value={edgeToPort}
+                onChange={e => {
+                  const val = e.target.value;
+                  handleUpdateEdge({
+                    toPort: val === 'auto' ? undefined : val,
+                    targetHandle: val === 'auto' ? undefined : val,
+                  });
+                }}
+                style={{ width: '100%', padding: '4px 4px', fontSize: 11, border: '1px solid var(--lsd-border-strong)', borderRadius: 4, background: 'var(--lsd-bg)', color: 'var(--lsd-text)' }}
+              >
+                {PORT_OPTIONS.map(opt => (
+                  <option key={opt.key} value={opt.key}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
 
           {/* 颜色 */}
           <div style={{ fontSize: 11, color: 'var(--lsd-text-muted)', marginBottom: 4, marginTop: 8 }}>颜色</div>
